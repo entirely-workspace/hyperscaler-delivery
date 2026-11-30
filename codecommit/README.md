@@ -1,9 +1,9 @@
-# Your censhare customization, on AWS CodeCommit
+# Your Censhare customization, on AWS CodeCommit
 
 For a partner with no CI of their own. The customer hosts the repository in AWS CodeCommit, in their own AWS account,
-with a pipeline (AWS CodeBuild) that delivers each push. censhare sets both up with the customer. There's nothing to
+with a pipeline (AWS CodeBuild) that delivers each push. Censhare sets both up with the customer. There's nothing to
 copy from this folder: you get a repository that is ready to push to. From the `codecommit/` folder of the
-censhare partner kit v2026.11.27-a09bd908.
+Censhare partner kit v2026.11.30-67684634.
 
 The package is the same as on GitHub or GitLab (the kit's `github/`). Only who runs the pipeline differs:
 
@@ -11,7 +11,7 @@ The package is the same as on GitHub or GitLab (the kit's `github/`). Only who r
 |---|---|---|
 | Who hosts the repository | you | the customer, in their AWS account |
 | Who runs the pipeline | your CI, with the kit's Action or template | CodeBuild, in the customer's account |
-| What you set up | the CI variables | nothing: the customer and censhare do |
+| What you set up | the CI variables | nothing: the customer and Censhare do |
 | How you sign in to git | your own git account | AWS credentials the customer gives you |
 
 ## What you get

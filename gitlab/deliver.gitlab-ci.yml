@@ -1,4 +1,4 @@
-# censhare HyperScaler partner kit v2026.11.27-a09bd908: deliver this commit's customization package from GitLab CI.
+# censhare HyperScaler partner kit v2026.11.30-67684634: deliver this commit's customization package from GitLab CI.
 #
 # Include this file and extend .censhare-deliver in a job that runs on the branch the customer delegated (gitlab/example/):
 # GitLab vouches for the job with its OIDC token, which becomes the publisher role; no key is stored. The package is
@@ -24,7 +24,7 @@
     # customization with Python, workflows with Node (#762; Amazon Linux 2023's nodejs, hence this image version).
     - yum install -q -y git jq python3 nodejs >/dev/null
     # The kit at this template's own version: the scripts it was tested with.
-    - git clone -q --depth 1 --branch "v2026.11.27-a09bd908" "$CENSHARE_KIT" "$CENSHARE_KIT_DIR"
+    - git clone -q --depth 1 --branch "v2026.11.30-67684634" "$CENSHARE_KIT" "$CENSHARE_KIT_DIR"
   script:
     - export AWS_REGION="$CENSHARE_REGION" AWS_DEFAULT_REGION="$CENSHARE_REGION"
     - creds=$(aws sts assume-role-with-web-identity --role-arn "$CENSHARE_PUBLISHER_ROLE" --role-session-name "gitlab-$CI_JOB_ID" --web-identity-token "$CENSHARE_OIDC" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
@@ -45,3 +45,39 @@
     - creds=$(aws sts assume-role-with-web-identity --role-arn "$CENSHARE_PUBLISHER_ROLE" --role-session-name "gitlab-$CI_JOB_ID" --web-identity-token "$CENSHARE_OIDC" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
     - read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN <<< "$creds" && export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
     - CUSTOMER="$CENSHARE_CUSTOMER" PACKAGES_BUCKET="$CENSHARE_PACKAGES_BUCKET" DEV_CELLS=yes SOURCE_REPOSITORY="$CI_PROJECT_PATH" REASON="$CENSHARE_REASON" bash "$CENSHARE_KIT_DIR/bin/deliver.sh"
+
+# Functions (#1655): extend .censhare-deliver-functions instead of .censhare-deliver in an automations project, one with
+# functions/functions.json. It has Docker (GitLab's docker:dind service), which building, checking and pushing the
+# functions' images needs, and BUILD_IMAGES=yes: the kit builds each image functions.json names plainly from
+# functions/<image>/ with its Dockerfile, as one linux/arm64 image, after functions/build.sh if there is one. Then it
+# delivers the functions, and the project's workflows after them. The images come from ECR Public's copy of Docker's
+# official images, so Docker Hub's rate limit can't fail a delivery. On an x86 runner (gitlab.com's default) QEMU is
+# registered first, so the arm64 build runs there too; an arm64 runner (tags: [saas-linux-small-arm64]) needs none.
+.censhare-deliver-functions:
+  extends: .censhare-deliver
+  image:
+    name: public.ecr.aws/docker/library/docker:29.10.1-cli
+    entrypoint: [""]
+  services:
+    - name: public.ecr.aws/docker/library/docker:29.10.1-dind
+      alias: docker
+  variables:
+    BUILD_IMAGES: "yes"
+    # The docker:dind service over TLS, its client certificates shared under /certs/client (gitlab.com's runners).
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+    CENSHARE_DOCKER_WAIT_SECONDS: "60"
+    CENSHARE_BINFMT_IMAGE: public.ecr.aws/eks-distro-build-tooling/binfmt-misc:qemu-v9.2.2
+  # This image has no bash when the job starts, so GitLab runs these lines in sh: each one is plain POSIX sh.
+  before_script:
+    - apk add -q --no-cache bash git jq python3 nodejs aws-cli coreutils >/dev/null
+    - waited=0; until docker info >/dev/null 2>&1; do [ "$waited" -lt "$CENSHARE_DOCKER_WAIT_SECONDS" ] || { echo "Docker did not answer in $CENSHARE_DOCKER_WAIT_SECONDS seconds at $DOCKER_HOST. Is the runner privileged, with /certs/client shared (gitlab.com's are)?"; exit 1; }; sleep 2; waited=$((waited + 2)); done
+    - arch=$(docker version --format '{{.Server.Arch}}'); [ "$arch" = arm64 ] || docker run --privileged --rm "$CENSHARE_BINFMT_IMAGE" --install arm64 >/dev/null || { echo "Could not register QEMU for linux/arm64 on this $arch runner ($CENSHARE_BINFMT_IMAGE). Use an arm64 runner (tags [saas-linux-small-arm64]) or a privileged one."; exit 1; }
+    - git clone -q --depth 1 --branch "v2026.11.30-67684634" "$CENSHARE_KIT" "$CENSHARE_KIT_DIR"
+  script:
+    - export AWS_REGION="$CENSHARE_REGION" AWS_DEFAULT_REGION="$CENSHARE_REGION"
+    - creds=$(aws sts assume-role-with-web-identity --role-arn "$CENSHARE_PUBLISHER_ROLE" --role-session-name "gitlab-$CI_JOB_ID" --web-identity-token "$CENSHARE_OIDC" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+    - set -- $creds && export AWS_ACCESS_KEY_ID="$1" AWS_SECRET_ACCESS_KEY="$2" AWS_SESSION_TOKEN="$3"
+    - CUSTOMER="$CENSHARE_CUSTOMER" PACKAGES_BUCKET="$CENSHARE_PACKAGES_BUCKET" STAGE="$CENSHARE_STAGE" ACTIVATE="$CENSHARE_ACTIVATE" REASON="$CENSHARE_REASON" SOURCE_REPOSITORY="$CI_PROJECT_PATH" bash "$CENSHARE_KIT_DIR/bin/deliver.sh"

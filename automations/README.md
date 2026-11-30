@@ -1,9 +1,9 @@
-# Your censhare automations, on GitHub
+# Your Censhare automations, on GitHub
 
-Copy this folder into a new GitHub repository of yours. It holds workflows that react to censhare's events and the
+Copy this folder into a new GitHub repository of yours. It holds workflows that react to Censhare's events and the
 functions they call, and delivers both from GitHub Actions to the customer's cells, without a restart. This is a
 repository of its own, next to your customization's (the kit's `github/`). From the `automations/` folder of
-the censhare partner kit v2026.11.27-a09bd908.
+the Censhare partner kit v2026.11.30-67684634.
 
 ```
 workflows/workflows.json         which workflows, the event that starts each one, its timeout
@@ -17,7 +17,7 @@ functions/<image>/Dockerfile     each function's image, with its code next to it
 `hello`, and only a `custom.example` event starts it, which nothing sends. Replace them with your own.
 
 ## 1. Make it yours
-- In `workflows/workflows.json` and `functions/functions.json`, set `vendor` to the vendor id censhare gave you and
+- In `workflows/workflows.json` and `functions/functions.json`, set `vendor` to the vendor id Censhare gave you and
   `package` to your package's name.
 - A **function** is a Lambda container image, in any language, built for linux/arm64. Give it a folder
   `functions/<image>/` with its code and a `Dockerfile` from one of AWS's Lambda base images on `public.ecr.aws`
@@ -46,8 +46,8 @@ Set them in **Settings → Secrets and variables → Actions → Variables** (no
 functions first and the workflows that call them second.
 
 ## 4. Read the run
-Open **Actions → Deliver to censhare**. A green run means both were stored and the cell deployed them. Workflows start
-on censhare's events, which are off on a new cell: the customer switches on the Event Forwarder in the Admin Client.
+Open **Actions → Deliver to Censhare**. A green run means both were stored and the cell deployed them. Workflows start
+on Censhare's events, which are off on a new cell: the customer switches on the Event Forwarder in the Admin Client.
 
 ## 5. When the run is red
 The reason is in the run's log. The common ones:
@@ -64,18 +64,35 @@ functions with `PACKAGE_TYPE=functions`, which needs Docker with the image built
 builds it):
 
 ```sh
-git clone --depth 1 --branch v2026.11.27-a09bd908 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
+git clone --depth 1 --branch v2026.11.30-67684634 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
 python3 -m unittest discover -s functions/hello
-docker build --platform linux/arm64 -t hello functions/hello
+docker buildx build --platform linux/arm64 --provenance=false --sbom=false --load -t hello functions/hello
 bash /tmp/censhare-kit/bin/validate.sh .
 PACKAGE_TYPE=functions bash /tmp/censhare-kit/bin/validate.sh .
 ```
 
 ## On GitLab or CodeCommit
-- **GitLab:** the kit's GitLab template delivers workflows, but not functions yet: it runs without Docker, which
-  building and pushing the images needs. For a repository with workflows only, start from the kit's
-  `gitlab/example/.gitlab-ci.yml` as it is: the kit sees `workflows/workflows.json` and delivers the workflows.
-  Deliver functions from GitHub for now, or ask censhare.
+- **GitLab:** start from the kit's `gitlab/example/.gitlab-ci.yml`, and have its `deliver-dev` and `deliver-test` jobs
+  extend `.censhare-deliver-functions` instead of `.censhare-deliver`. That job has Docker (GitLab's `docker:dind`
+  service) and has the kit build the images, as here, then deliver the functions and the workflows after them. Set the
+  same variables as CI/CD variables (Settings → CI/CD → Variables). `deliver-dev` becomes:
+
+  ```yaml
+  deliver-dev:
+    extends: .censhare-deliver-functions
+    variables: { CENSHARE_STAGE: dev }
+    before_script:
+      - '[ -n "$CENSHARE_PUBLISHER_ROLE" ] || { echo "Set the CI/CD variable CENSHARE_PUBLISHER_ROLE to the publisher role the customer gave you for main."; exit 1; }'
+      - !reference [.censhare-deliver-functions, before_script]
+    rules:
+      - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
+    resource_group: censhare-deliver-dev
+  ```
+
+  On gitlab.com's x86 runners the job registers QEMU first to build for linux/arm64; with an arm64 runner
+  (`tags: [saas-linux-small-arm64]`) it builds natively, faster. A repository with workflows only can keep
+  `.censhare-deliver`, which needs no Docker. The extra dev cells job (`.censhare-deliver-dev-cells`) has no Docker:
+  it delivers workflows, not functions.
 - **CodeCommit:** the customer's CodeBuild builds the images for you, once the customer's delivery stack is deployed
   with functions on (the kit's `codecommit/`).
 

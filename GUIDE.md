@@ -1,12 +1,12 @@
-# Partner guide: delivering customizations to censhare HyperScaler
+# Partner guide: delivering customizations to Censhare HyperScaler
 
-This guide is for partners who build censhare customizations, and for the customers they work for. It covers the
+This guide is for partners who build Censhare customizations, and for the customers they work for. It covers the
 whole path: from a commit in your git to the customer's cells, and back out when something goes wrong. To set up your
 repository, start from your git's example ([README.md](README.md)); every field, variable and command is in
 [REFERENCE.md](REFERENCE.md).
 
 ## How it works
-- **Your source stays with you.** You keep it in your own git and build with your own CI. censhare never receives a
+- **Your source stays with you.** You keep it in your own git and build with your own CI. Censhare never receives a
   copy of your repository. It receives only the package your pipeline delivers.
 - **Each package is stored once, by its digest**, in the customer's own package store. Every stage runs those exact
   bytes: dev, test and prod. Nothing is ever rebuilt between stages.
@@ -23,8 +23,8 @@ repository, start from your git's example ([README.md](README.md)); every field,
 | GitLab on gitlab.com, with CI | Copy [gitlab/example/](gitlab/example/README.md), the same way. |
 | Workflows and functions | Copy [automations/](automations/README.md), a repository of its own next to the customization's. |
 | Another CI with OIDC sign-in to AWS | The same kit, without the Action: `bin/deliver.sh` with `--publisher-role` ([REFERENCE.md](REFERENCE.md#commands)). |
-| No CI of your own | The customer can host the repository in AWS CodeCommit, in their own AWS account, where a ready-made pipeline delivers each push. Ask censhare to set it up with the customer ([codecommit/](codecommit/README.md)). |
-| No delivery work on your side at all | censhare professional services can build and deliver the package for the customer, through the same path. |
+| No CI of your own | The customer can host the repository in AWS CodeCommit, in their own AWS account, where a ready-made pipeline delivers each push. Ask Censhare to set it up with the customer ([codecommit/](codecommit/README.md)). |
+| No delivery work on your side at all | Censhare professional services can build and deliver the package for the customer, through the same path. |
 
 **Not offered yet:**
 - uploading a package by hand in the customer's administration;
@@ -36,7 +36,7 @@ Until then, mirror the repository to gitlab.com or GitHub, or use CodeCommit.
 ## Getting started
 1. **Agree on the package with the customer.** It needs:
    - your vendor id: lower-case letters, digits, `-` and `_`, starting with a letter or digit, for example `acme`
-     (`censhare`, `hyperscaler`, `incoming`, `incoming-workflows`, `incoming-functions` and `workflows-deployer` are taken). censhare checks
+     (`censhare`, `hyperscaler`, `incoming`, `incoming-workflows`, `incoming-functions` and `workflows-deployer` are taken). Censhare checks
      these when it sets up the delegation;
      `bin/validate.sh` checks only the characters;
    - a package name;
@@ -46,7 +46,7 @@ Until then, mirror the repository to gitlab.com or GitHub, or use CodeCommit.
 2. **Tell the customer which repository and branch delivers.** For GitHub that's `<owner>/<repository>`, for GitLab
    `<group>/<project>`, and in either case usually `main` for dev. A second branch, usually `test`, can deliver to test
    if the customer delegates test to you too.
-3. **The customer asks censhare for the delegation.** You then get three values:
+3. **The customer asks Censhare for the delegation.** You then get three values:
    - the customer id;
    - the package store (bucket);
    - the publisher role, for `main`.
@@ -77,33 +77,34 @@ Until then, mirror the repository to gitlab.com or GitHub, or use CodeCommit.
 - **Functions** (`functions/functions.json` with your vendor, package and, per function, the container `image` your CI
   builds first, in any language, with Lambda's Runtime Interface Client; AWS's base images have it) go the same way,
   before the workflows of the same push. The kit checks each image is there, linux/arm64 and at most 10 GB, pushes it
-  into your repository in censhare's ECR (scanned on push), then stores and activates the functions in the stage's
+  into your repository in Censhare's ECR (scanned on push), then stores and activates the functions in the stage's
   cell, which refuses an image with critical scan findings and runs each other image by its digest. The customer must allow `functions` for your
   repository too. Build reproducibly, so a commit always gives the same images.
   An image can also come from your own registry, by digest: `"image": "ghcr.io/acme/asset-check@sha256:..."`. The kit
   pulls it for linux/arm64 with your job's own registry login, so sign in to that registry before the kit's step
   (`docker login`, or `docker/login-action`; on GitHub, `GITHUB_TOKEN` with `packages: read` reads GHCR). Your login
-  stays in your CI: censhare never sees it and never contacts your registry. A tag is refused: a tag can move, a digest
+  stays in your CI: Censhare never sees it and never contacts your registry. A tag is refused: a tag can move, a digest
   cannot. One `functions.json` may mix both kinds.
-  **From CodeCommit**, with no CI of your own to build the images (#1526): the customer deploys the CodeCommit template
-  with `Functions=yes`, and its build builds each image you name plainly (`"image": "checks"`) from `functions/checks/`
-  (its `Dockerfile`), for linux/arm64, after `functions/build.sh` if you have one (to package a Java function, say), then
-  goes on as above. Start each `Dockerfile` from AWS's Lambda base images on `public.ecr.aws`
-  (`public.ecr.aws/lambda/python`, `…/java`, `…/nodejs`), not Docker Hub's (`python:…`, `node:…`): the build
-  pulls anonymously from shared addresses, and Docker Hub's rate limit can then fail a delivery (429). Workflows
+  **The kit can build the images for you**, from GitHub, GitLab or CodeCommit: each image you name plainly
+  (`"image": "checks"`) from `functions/checks/` (its `Dockerfile`), as a single linux/arm64 image, after
+  `functions/build.sh` if you have one (to package a Java function, say), then it goes on as above. The kit's GitHub
+  `automations/` workflow does it as it is; on GitLab, extend the template's `.censhare-deliver-functions` (the kit's
+  `automations/README.md`); on CodeCommit, the customer deploys the CodeCommit template with `Functions=yes` (#1526).
+  Start each `Dockerfile` from AWS's Lambda base images on `public.ecr.aws` (`public.ecr.aws/lambda/python`, `…/java`,
+  `…/nodejs`), not Docker Hub's (`python:…`, `node:…`): the build pulls anonymously from shared addresses, and Docker Hub's rate limit can then fail a delivery (429). Workflows
   alone need no `Functions=yes`: they may call functions delivered another way, by their names in a
   `functions.json` at the repository's root.
   A function workflows call needs no `triggers`: a workflow calls it directly (`lambda:invoke` on
-  `${function:<name>}`, docs/FUNCTIONS-CONTRACT.md §2). To let callers outside the workflows reach it too (censhare,
+  `${function:<name>}`, docs/FUNCTIONS-CONTRACT.md §2). To let callers outside the workflows reach it too (Censhare,
   a person, another system), add `"triggers": [{ "type": "http", "path": "/solution/functions/<route>" }]`:
   it answers at `POST https://<cell>/solution/functions/<route>`, your cell's own address, to a person's or an
   automation's token, and gets
   API Gateway's HTTP event (docs/FUNCTIONS-CONTRACT.md, "Over HTTP").
-  To run it on censhare's events or on a schedule, add an `event` or `schedule` trigger:
+  To run it on Censhare's events or on a schedule, add an `event` or `schedule` trigger:
   `{ "type": "event", "detailTypes": ["asset.changed"], "filter": { "type": ["product."], "domain": ["root.marketing."] } }`
   runs it for each change of a product asset in that domain (the filter is applied before your function runs, so other
   changes cost nothing), and `{ "type": "schedule", "cron": "0 2 * * ? *", "timezone": "Europe/Berlin" }` every night
-  at 2 in Berlin. The detail types and filter members are censhare's event catalogue's (docs/EVENTS.md); a value of
+  at 2 in Berlin. The detail types and filter members are Censhare's event catalogue's (docs/EVENTS.md); a value of
   `type` or `domain` ends with a dot, `{ "prefix": "root.marketing." }` takes a whole subtree. Your function gets the
   same HTTP event as on a route, with the event (or the schedule's message) as its body and a token of the cell's
   workflows' login, and runs as the workflows do (docs/FUNCTIONS-CONTRACT.md, "On an event or a schedule"). A message
@@ -116,7 +117,7 @@ Until then, mirror the repository to gitlab.com or GitHub, or use CodeCommit.
   dead-letter queue, which pages the cell's operators; ask them to send it back once your fix is delivered. So answer
   2xx for an event your function skips or cannot act on (an asset deleted a second later): only a retry that can
   succeed should fail.
-  To let a partner's system call it (a marketing tool, a DAM, a PIM, anything without a censhare login), add
+  To let a partner's system call it (a marketing tool, a DAM, a PIM, anything without a Censhare login), add
   `{ "type": "webhook", "path": "/solution/hooks/<route>" }`: it answers at `POST https://<cell>/solution/hooks/<route>`
   to calls signed with the function's secret, as [Standard Webhooks](https://www.standardwebhooks.com) signs them
   (`webhook-id`, `webhook-timestamp`, `webhook-signature`; libraries exist for most languages). An unsigned call, a wrong
@@ -128,7 +129,7 @@ Until then, mirror the repository to gitlab.com or GitHub, or use CodeCommit.
   the signature covers the id, the time and the body but not the address, so a call signed for one webhook would be
   accepted by the other within those five minutes. Your function gets the same HTTP event as on a route, the
   partner's body as it came and a token of the cell's workflows' login, and its answer goes back to the partner. The
-  same call may come twice within those five minutes: `webhook-id` tells a repeat (a function on the censhare Java
+  same call may come twice within those five minutes: `webhook-id` tells a repeat (a function on the Censhare Java
   runtime gets the body alone, which must be JSON, so it tells a repeat by the body). Whoever has the secret can call your
   function with any body, and it runs with the workflows' rights: check the body and do only what the webhook is for.
   A partner with its own login (an OpenID Connect issuer: Okta, Entra ID, Auth0, Cognito ...) can call with its token
@@ -201,7 +202,7 @@ revert it on `main` first.
   release it ran, and what each one replaced. A rollback is a promotion like any other: the earlier package must be
   one test accepted and the customer approved, or it is refused
   (`test has not accepted`, `the customer has not approved`).
-- **A cell that won't start with its packages** can be booted without them by censhare (safe mode), while the package
+- **A cell that won't start with its packages** can be booted without them by Censhare (safe mode), while the package
   is fixed.
 
 ## Taking live changes back to git
@@ -245,7 +246,7 @@ your git shows them. The cell's Settings › Customizations page says whether th
 Where the pull request goes: from a dev cell, into `--into`, else, with `--cell`, the branch the cell follows (the
 one its deliveries come from, as its Deployments tab shows it), else the default branch. From a test or prod cell, it
 always goes into the default branch, by a pull request. `--package` picks the package when the
-cell runs several, and one capture goes into one package; `--no-push` only commits. censhare never writes to your git.
+cell runs several, and one capture goes into one package; `--no-push` only commits. Censhare never writes to your git.
 Master data (`app/masterdata/`) is never pulled back: a package carries it only with `"touchesMasterdata": true`.
 
 **Workflows and functions changed live** (a state machine saved in the AWS console or Workflow Studio, a function's
@@ -277,28 +278,30 @@ automations repository, the kit's `bin/pull-back-workflows.sh` takes them back:
 | `can be owned only as a file` (pull-back) | A live switch of the EventBridge publisher; a package can't own those files yet | Switch it on in your package's copy by hand, or on each cell in the Admin Client |
 | `would carry other commits too` (pull-back) | The commit the cell runs isn't on the branch the pull request would go into | Name the branch the cell delivers from with `--into` |
 | `is master data` or `would own the whole of` (pull-back) | A live change to master data, or to a file directly in `app/masterdata` or `app/assets` | Add it to your package by hand |
-| `is in no path a package may own` or `which no package may own` (pull-back) | A live change to what stays the cell's (its configuration, services, the image's own files) | Nothing to pull back: ask censhare if it must change |
+| `is in no path a package may own` or `which no package may own` (pull-back) | A live change to what stays the cell's (its configuration, services, the image's own files) | Nothing to pull back: ask Censhare if it must change |
 | `set PACKAGE_TYPE to censhare-custom or workflows` | The repository has both `customization.json` and `workflows/workflows.json` | Set `PACKAGE_TYPE` to the one this pipeline delivers |
-| The functions check says `functions/functions.json` has no "vendor" and "package" | `functions/functions.json` now means "deliver these functions", which needs both | Add the names censhare gave you |
+| The functions check says `functions/functions.json` has no "vendor" and "package" | `functions/functions.json` now means "deliver these functions", which needs both | Add the names Censhare gave you |
 | `is not there: build it before the kit's step` | Your CI didn't build that image, or under another name | Build it first, under the name `image` gives |
 | `could not pull` and `sign in to its registry before the kit's step` | The job has no login that can read that registry, or the digest isn't there | Sign in before the kit's step, and check the digest in `image` |
 | `a registry reference needs a digest` | `image` names a registry image by tag | Use its digest: `<registry>/<name>@sha256:...` |
-| `the cells run linux/arm64` | The image was built for another platform | Build with `docker build --platform linux/arm64` |
+| `the cells run linux/arm64` | The image was built for another platform | Build with `docker buildx build --platform linux/arm64 --provenance=false` |
+| `docker buildx is needed` | The job's Docker has no buildx plugin, which the kit builds the images with | Install the `docker-buildx` plugin in the job, or use the kit's pipelines, which have it |
 | `Lambda takes at most 10 GB` | The image is larger than Lambda takes | Make the image smaller |
 | `was pushed as an image index` | Your build pushed a list of images (buildx's default provenance), and Lambda runs a single image | Build with `docker buildx build --platform linux/arm64 --provenance=false` |
 | The cell refused the functions, naming critical findings in ECR's scan | ECR's scan found a critical vulnerability in the image | Update the base image or the package it names, and push again |
 | The cell refused the functions: ECR's scan of an image ended other than complete (such as UNSUPPORTED_IMAGE or FAILED) | ECR couldn't scan the image, for example one with no package list ECR knows, such as a `scratch` or distroless base | Build it on a base image ECR can scan, such as an AWS Lambda base image |
 | The activation failed: `has not ended; activate again in a few minutes` | ECR's scan of the image hadn't ended within 5 minutes, or never will for a base ECR can't scan | Activate again in a few minutes; if it keeps failing, build on an AWS Lambda base image |
+| The cell refuses functions.json: a function asks for the cell's describe model, and the cell has no AI model for its functions | The function has `"ai": "describe"`, and the cell was deployed before functions could use its model | Ask Censhare to roll the cell forward, or deliver the function without `"ai"` |
 | The cell refuses functions.json: it leaves out a function the cell's deployed workflows still call | A workflow the cell runs calls a function this push removes | Push the workflows without the call first (keep the function), then remove the function |
 | `already; this build` or `another run stored this commit first` | This commit was stored before, from another build of it | Nothing to do: the first package is the commit's. A fixed build time avoids a second build |
 
 ## If the customer revokes your delegation
 No activation of yours starts again, and no package you stored reaches a cell, whoever promotes it. Your pipeline may
-still sign in and store until censhare's next deploy removes the role, but nothing it stores goes anywhere. To deliver
-again, the customer asks censhare for a new delegation.
+still sign in and store until Censhare's next deploy removes the role, but nothing it stores goes anywhere. To deliver
+again, the customer asks Censhare for a new delegation.
 
 ## For customers: where the source should live
 Keep your customization's source in a repository **you** own, and give your partner access to it. Changing partners
 then means changing who has access, not moving the code. The delegation names the repository and branch, so you
 decide which ones may deliver. You can revoke one at any time: in the Solution Console once your cells run it, or by
-asking censhare.
+asking Censhare.

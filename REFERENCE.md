@@ -1,6 +1,6 @@
 # Reference
 
-The fields, variables and commands of the censhare HyperScaler partner kit, in one place. How to start is in
+The fields, variables and commands of the Censhare HyperScaler partner kit, in one place. How to start is in
 [README.md](README.md); how delivery works, from dev to prod and back, in [GUIDE.md](GUIDE.md).
 
 ## customization.json
@@ -27,13 +27,13 @@ The package: who it is, where its files are, and the folders it owns.
 | `source` | The folder with your files, usually `censhare-Custom/censhare-Server`. |
 | `owns` | The folders under `source` the package owns. Only their files are delivered, and the cell makes each one match your commit exactly, deleting files you deleted. |
 | `excludes` | Paths inside an owned folder that are not delivered. |
-| `censhareVersion` | The censhare versions the package runs on, such as `>=2026.2`. |
+| `censhareVersion` | The Censhare versions the package runs on, such as `>=2026.2`. |
 | `hyperscalerContract` | The delivery contract, `1`. |
 | `activation` | `boot` (at the next restart) or `refresh` (no restart). `refresh` is refused if the package has jars, `.ts` or `.scss`. |
 | `touchesMasterdata` | `true` if the package carries masterdata: masterdata can't be rolled back by files, so it must be declared. |
 | `arch` | `any`, or `arm64` if it has native code: the cells run linux/arm64. |
-| `requiresServices` | censhare services the package needs. |
-| `replaces` | For each censhare asset a variant of yours replaces, the checksum of the asset it was made from. |
+| `requiresServices` | Censhare services the package needs. |
+| `replaces` | For each Censhare asset a variant of yours replaces, the checksum of the asset it was made from. |
 | `parameters`, `secrets` | Values that differ per cell, which the customer sets (below). |
 | `settings` | Server settings the package can't own as files. |
 | `client` | The customer's own web client: `{ "branding": "<name>" }`, with `custom/<name>.json` and its logos laid out as in classic's censhare-Custom. Without it, a branding in `custom/` is found and checked as it is. |
@@ -53,9 +53,9 @@ sets it on each cell. Leave the attribute out of the file; the cell fills it in.
 "parameters": [ { "name": "sap-url", "file": "app/modules/acme/sap/aa-acme-sap.xml", "attribute": "sap-url" } ]
 ```
 `attribute` sets an attribute of the first `<config>` in that file (an XSL reads `$config/config/@sap-url`); `path`
-instead, such as `"/mail/account/property[@key='mail.smtp.host']/@value"`, sets another element's. For a censhare
+instead, such as `"/mail/account/property[@key='mail.smtp.host']/@value"`, sets another element's. For a Censhare
 service's configuration, such as the mail service's SMTP host, name `"service": "mail"` and a `path` instead of a
-file: only the paths censhare lists for the edition are taken. A version naming a value the cell doesn't have yet is
+file: only the paths Censhare lists for the edition are taken. A version naming a value the cell doesn't have yet is
 refused, and the cell keeps what it runs: ask the customer to set it first. A cell whose edition can't set parameters
 refuses a package that names them, and the run says why.
 
@@ -77,8 +77,10 @@ with `AccessDenied`. It takes longer than a customization, so the wait is 40 min
   "functions": [{ "name": "hello", "image": "hello", "memoryMb": 512, "timeoutSeconds": 10, "concurrency": 1 }] }
 ```
 - `image` is a folder `functions/<image>/` with a `Dockerfile` (lower case letters, digits, `.`, `_` and `-`). With
-  `BUILD_IMAGES=yes` in the job's environment the kit builds each one for linux/arm64, as the kit's `automations/` and
-  the CodeCommit build do; otherwise your CI builds it before the kit's step, tagged with that name. Or `image` is a
+  `BUILD_IMAGES=yes` in the job's environment the kit builds each one as a single linux/arm64 image
+  (`docker buildx build --platform linux/arm64 --provenance=false --sbom=false --load`, so Docker with buildx), as the
+  kit's GitHub `automations/` workflow, the GitLab template's `.censhare-deliver-functions` and the CodeCommit build
+  with functions on do; otherwise your CI builds it before the kit's step, tagged with that name. Or `image` is a
   registry image by digest, `<registry>/<name>@sha256:...`, which the kit pulls (sign in to that registry first).
 - Use one of AWS's Lambda base images on `public.ecr.aws`, and build with `--provenance=false`: Lambda runs a single
   image, at most 10 GB, and ECR's scan must be able to read it.
@@ -86,6 +88,10 @@ with `AccessDenied`. It takes longer than a customization, so the wait is 40 min
 - With `workflows/` next to it, one run delivers the functions first, then the workflows. To remove a function a
   workflow calls, push the workflows without the call first, then remove the function.
 - The customer must allow functions for your repository (allowing workflows doesn't).
+- `"ai": "describe"` on a function lets it call the cell's vision model, the one the cell describes images with,
+  through Bedrock (`InvokeModel`, `Converse` and their streaming forms), and nothing else of Bedrock. Pass
+  `CENSHARE_AI_MODEL_ARN` from its environment as the model id; don't name a model yourself. The calls are billed to
+  the cell. A function without `"ai"` has no Bedrock access. Only functions delivered as images can ask.
 
 `PACKAGE_TYPE` says which kind a run checks or delivers: `censhare-custom`, `workflows` or `functions`. A repository
 with both `customization.json` and `workflows/workflows.json` must set it. In an automations repository, `validate.sh`
@@ -108,6 +114,8 @@ repository and branch is delivering, and no key is stored.
 | `CENSHARE_ACTIVATE` | GitLab: `next-boot` (default) or `now`. | optional |
 | `CENSHARE_REASON` | GitLab: why now. Needed with `now`, and kept in the cell's record. | with `now` |
 | `CENSHARE_REGION` | GitLab: the package store's region, `eu-central-1` by default. | optional |
+| `CENSHARE_DOCKER_WAIT_SECONDS` | GitLab functions job: how long it waits for Docker (the `docker:dind` service) to answer, `60` by default. | optional |
+| `CENSHARE_BINFMT_IMAGE` | GitLab functions job: the image that registers QEMU for linux/arm64 on an x86 runner. Set it only to use your own copy. | optional |
 
 CodeCommit has no variables of yours: the customer's CodeBuild has them.
 
@@ -131,8 +139,11 @@ needs; a self-hosted runner needs bash, git, jq, python3, Node (for workflows) a
 ## The GitLab template
 `gitlab/deliver.gitlab-ci.yml` of the kit, included by URL at the kit's version and extended by your jobs
 (the kit's `gitlab/example/.gitlab-ci.yml`): `.censhare-deliver` for a stage, `.censhare-deliver-dev-cells` for the extra dev
-cells. It runs the kit's `bin/deliver.sh` at its own version, and reads the branch and the push from GitLab's own
-variables. It has no Docker, so it delivers customizations and workflows, but not functions yet.
+cells, both without Docker, for customizations and workflows; `.censhare-deliver-functions` for an automations project
+with functions. That one runs in Docker's own image (from ECR Public) with GitLab's `docker:dind` service over TLS, sets
+`BUILD_IMAGES=yes`, registers QEMU on an x86 runner to build for linux/arm64 (`CENSHARE_BINFMT_IMAGE`), and waits up to
+`CENSHARE_DOCKER_WAIT_SECONDS` (60) for Docker to answer. Each runs the kit's `bin/deliver.sh` at its own version, and
+reads the branch and the push from GitLab's own variables.
 
 ## Commands
 Clone the kit at its version to run them on your own machine:
@@ -147,5 +158,5 @@ git clone --depth 1 --branch <kit version> https://github.com/entirely-workspace
 | `bash /tmp/censhare-kit/bin/pull-back.sh --cell https://<cell>/solution-console/ [--capture] [--into <branch>]` | Takes a cell's live changes (commands saved in the Admin Client, hotfolder rules) into a branch and a pull request. `--from capture-<cell>-<time>.zip` takes a capture you downloaded instead. |
 | `bash /tmp/censhare-kit/bin/pull-back-workflows.sh --cell https://<cell>/solution-console/ [--into <branch>]` | The same for workflows and functions changed live, in your clone of the automations repository. |
 
-A few checks need the cell and run only there: the censhare assets your variants replace, the customer's settings and
+A few checks need the cell and run only there: the Censhare assets your variants replace, the customer's settings and
 secrets, and the packages already active in the cell.

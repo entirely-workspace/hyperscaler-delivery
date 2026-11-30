@@ -215,8 +215,8 @@ tip
 if [ "$PACKAGE_TYPE" = functions ]; then
   [ -f "$HERE/validate.sh" ] || fail "validate.sh is not next to $0: functions are not stored unchecked"
   git diff --quiet HEAD -- functions/functions.json 2>/dev/null || fail "functions/functions.json differs from the commit: commit it first"
-  # A delivery with no CI of its own to build the images (a CodeCommit build with Functions=yes, #1526) builds them here,
-  # from functions/<image>/, so the check reads them like ones the customer's CI built.
+  # A delivery that asks the kit to build the images (BUILD_IMAGES=yes: the kit's GitHub, GitLab and CodeCommit
+  # pipelines, #1526, #1655) has them built here, from functions/<image>/, so the check reads them like ones a CI built.
   if [ "${BUILD_IMAGES:-}" = yes ]; then
     [ -f "$HERE/build-images.sh" ] || fail "build-images.sh is not next to $0: the functions' images cannot be built"
     bash "$HERE/build-images.sh" functions/functions.json

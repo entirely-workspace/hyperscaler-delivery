@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # build-images.sh [<functions.json>, default functions/functions.json]
 #
-# A delivery with no CI of its own to build the functions' images (#1526): a CodeCommit repository's build, deployed with
-# Functions=yes (lib/customer-codecommit-stack.ts), which sets BUILD_IMAGES=yes for deliver.sh. Elsewhere the customer's
-# CI builds each image before the kit's step (GitHub, GitLab), and this does not run.
+# The functions' images, built by the kit when the delivery asks with BUILD_IMAGES=yes (#1526, #1655): the kit's GitHub
+# automations workflow, its GitLab functions job (.censhare-deliver-functions) and a CodeCommit repository's build
+# deployed with Functions=yes (lib/customer-codecommit-stack.ts) all set it. A CI that builds its own images leaves it
+# unset and builds them before the kit's step.
 #
-# Each image functions.json names plainly ("image": "checks") is built once, for linux/arm64 (the cells' platform), from
-# its folder next to functions.json, functions/<image>/, with its Dockerfile, and tagged with that name, as the customer's
-# CI would leave it: the kit then checks it and pushes it into censhare's ECR like any image built in the run. An image
-# named by digest from a registry ("ghcr.io/acme/x@sha256:...") is left to pull-images.sh.
+# Each image functions.json names plainly ("image": "checks") is built once, as one linux/arm64 image (the cells'
+# platform), from its folder next to functions.json, functions/<image>/, with its Dockerfile, and tagged with that name,
+# as the customer's CI would leave it: the kit then checks it and pushes it into censhare's ECR like any image built in
+# the run. An image named by digest from a registry ("ghcr.io/acme/x@sha256:...") is left to pull-images.sh.
 #
 # functions/build.sh, when there is one, runs first, from the repository's root: what the images need that a commit
 # does not hold (a Java function's package, say).
@@ -28,7 +29,12 @@ while IFS= read -r n; do
     || { echo "error: the image \"$n\" is not a folder name next to $MANIFEST (lower case letters, digits, . _ -, at most 64, as functions.json allows): it cannot be built" >&2; bad=1; }
 done <<< "$names"
 [ "$bad" = 0 ] || exit 1
-command -v docker >/dev/null || { echo "error: docker is needed to build the functions' images (a CodeCommit build: deploy its stack with Functions=yes)" >&2; exit 2; }
+command -v docker >/dev/null || { echo "error: docker is needed to build the functions' images (GitLab: extend .censhare-deliver-functions; CodeCommit: deploy its stack with Functions=yes)" >&2; exit 2; }
+# buildx, so the build can leave out the provenance attestation and the SBOM: with either, a buildx-backed Docker (GitHub's
+# runners, Docker Desktop) makes an image index, which publish.sh refuses since Lambda runs a single image (#1655). A
+# plain docker build has no say in that, so a Docker without buildx is refused before anything runs.
+docker buildx version >/dev/null 2>&1 \
+  || { echo "error: docker buildx is needed to build the functions' images as single linux/arm64 images (install the docker-buildx plugin)" >&2; exit 2; }
 if [ -f "$DIR/build.sh" ]; then
   echo "running $DIR/build.sh first"
   bash "$DIR/build.sh" || { echo "error: $DIR/build.sh failed (above): no image was built" >&2; exit 1; }
@@ -38,7 +44,7 @@ while IFS= read -r n; do
   if [ ! -f "$DIR/$n/Dockerfile" ]; then
     echo "error: $n: there is no $DIR/$n/Dockerfile to build it from" >&2; rc=1; continue
   fi
-  if docker build --platform linux/arm64 -t "$n" "$DIR/$n"; then
+  if docker buildx build --platform linux/arm64 --provenance=false --sbom=false --load -t "$n" "$DIR/$n"; then
     echo "built $n from $DIR/$n"
   else
     echo "error: $n: could not be built from $DIR/$n (above)" >&2; rc=1

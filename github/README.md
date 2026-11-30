@@ -1,9 +1,9 @@
-# Your censhare customization, on GitHub
+# Your Censhare customization, on GitHub
 
-Copy this folder into a new GitHub repository of yours. It holds your censhare customization package and delivers it,
-from GitHub Actions, to the censhare HyperScaler cells of the customer you work for. censhare never gets a copy of your
-repository, only the package each push delivers. From the `github/` folder of the censhare partner kit
-v2026.11.27-a09bd908.
+Copy this folder into a new GitHub repository of yours. It holds your Censhare customization package and delivers it,
+from GitHub Actions, to the Censhare HyperScaler cells of the customer you work for. Censhare never gets a copy of your
+repository, only the package each push delivers. From the `github/` folder of the Censhare partner kit
+v2026.11.30-67684634.
 
 ```
 customization.json                        what the package is, and the folders it owns
@@ -13,7 +13,7 @@ censhare-Custom/censhare-Server/app/...   your files, as in censhare-Custom toda
 ```
 
 ## 1. Make the package yours
-- In `customization.json`, set `vendor` to the vendor id censhare gave you and `package` to your package's name.
+- In `customization.json`, set `vendor` to the vendor id Censhare gave you and `package` to your package's name.
 - Rename `censhare-Custom/censhare-Server/app/modules/your-vendor/` to your vendor id and put your files there.
 - List every folder your package owns in `owns`. Files outside them are never delivered.
 - Set `touchesMasterdata` to `true` if you deliver masterdata. Set `activation` to `refresh` only if nothing needs a
@@ -45,7 +45,7 @@ Set them before your first push: the first push delivers.
 Prod is never delivered by a pipeline: the customer approves the package that test accepted.
 
 ## 4. Read the run
-Open **Actions → Deliver to censhare**. A green run means the package was stored and the cell answered, for example
+Open **Actions → Deliver to Censhare**. A green run means the package was stored and the cell answered, for example
 `dev: published (build SUCCEEDED)`. With `next-boot` (the default) the package goes live at the cell's next restart.
 To make it live at once, run the workflow by hand (**Run workflow**) with `now` and a reason.
 
@@ -61,7 +61,7 @@ The reason is in the run's log, not in the cell's Logs page:
 Check the package on your own machine before you push, with no AWS (only python3):
 
 ```sh
-git clone --depth 1 --branch v2026.11.27-a09bd908 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
+git clone --depth 1 --branch v2026.11.30-67684634 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
 bash /tmp/censhare-kit/bin/validate.sh .
 ```
 
