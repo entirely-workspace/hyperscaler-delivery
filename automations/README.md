@@ -3,7 +3,7 @@
 Copy this folder into a new GitHub repository of yours. It holds workflows that react to Censhare's events and the
 functions they call, and delivers both from GitHub Actions to the customer's cells, without a restart. This is a
 repository of its own, next to your customization's (the kit's `github/`). From the `automations/` folder of
-the Censhare partner kit v2026.11.30-67684634.
+the Censhare partner kit v2026.12.02-54a92849.
 
 ```
 workflows/workflows.json         which workflows, the event that starts each one, its timeout
@@ -64,7 +64,7 @@ functions with `PACKAGE_TYPE=functions`, which needs Docker with the image built
 builds it):
 
 ```sh
-git clone --depth 1 --branch v2026.11.30-67684634 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
+git clone --depth 1 --branch v2026.12.02-54a92849 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
 python3 -m unittest discover -s functions/hello
 docker buildx build --platform linux/arm64 --provenance=false --sbom=false --load -t hello functions/hello
 bash /tmp/censhare-kit/bin/validate.sh .

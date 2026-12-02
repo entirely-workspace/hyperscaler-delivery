@@ -131,8 +131,16 @@ URL_PASSWORD = re.compile(rb'(?i)[?&;](pass(?:word|wd)?|pwd)=([^&;\s"\'<>]+)')
 # A name that says where a credential is or how it behaves, not what it is: censhare.vault.token.path, secretFile.
 CRED_ABOUT = re.compile(rb'(?i)(?:path|file|dir|url|uri|type|length|size|policy|enabled|mode|name|timeout|expiry)$')
 
-def snapshot_credentials(data):
-    """--credentials: what in a file's bytes looks like a credential, the broader rules above, as readable strings."""
+# Code (#1670 review): in a JavaScript or TypeScript file, what follows `name =` unquoted is an expression, never a
+# credential: a regex literal, an array, an object, an identifier or a member of one, a call or a `new`. A credential
+# written into code is quoted, and the quoted forms above still find it. The kit ships compiled lib/*.js.
+CODE_FILE = re.compile(r'(?i)\.(?:js|mjs|cjs|ts|tsx|jsx)$')
+CODE_VALUE = re.compile(rb'^(?:/.*/[a-z]*|[\[{(].*|new\s.*|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(.*)?)[;,]?$')
+
+def snapshot_credentials(data, path=''):
+    """--credentials: what in a file's bytes looks like a credential, the broader rules above, as readable strings.
+    `path` names the file, so code (CODE_FILE) is read as code."""
+    code = bool(CODE_FILE.search(path))
     hits = credential_hits(data)
     names = set()
     for m in URL_PASSWORD.finditer(data):
@@ -141,6 +149,8 @@ def snapshot_credentials(data):
     for i, form in enumerate(CRED_FORMS):
         for m in form.finditer(data):
             name, value = (m.group(2), m.group(1)) if i == 5 else (m.group(1), m.group(2))
+            if code and i == 2 and CODE_VALUE.match(value.strip()):
+                continue
             if not CRED_NOT.match(value.strip().strip(b"'").strip()) and not CRED_ABOUT.search(name):
                 names.add(name.decode('utf-8', 'replace'))
     hits += [f'a credential-like value ({n})' for n in sorted(names)]
@@ -474,7 +484,7 @@ def credentials_report(root):
                 continue
             n += 1
             rel = os.path.relpath(path, root)
-            for what in snapshot_credentials(open(path, 'rb').read()):
+            for what in snapshot_credentials(open(path, 'rb').read(), rel):
                 hits.append(f'{rel}: {what}')
             # Inside a jar or zip too, one level deep: a properties file in a jar is still in the repository.
             if zipfile.is_zipfile(path):
@@ -483,7 +493,7 @@ def credentials_report(root):
                         for info in z.infolist():
                             if info.is_dir() or info.file_size > 20 * 1024 * 1024:
                                 continue
-                            for what in snapshot_credentials(z.read(info)):
+                            for what in snapshot_credentials(z.read(info), info.filename):
                                 hits.append(f'{rel}!{info.filename}: {what}')
                 except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError):
                     hits.append(f'{rel}: an archive that cannot be read (check it by hand)')

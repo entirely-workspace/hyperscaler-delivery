@@ -260,6 +260,21 @@ automations repository, the kit's `bin/pull-back-workflows.sh` takes them back:
 - A function's `concurrency` changed in the AWS console is not seen at all: Lambda keeps no delivered value to compare
   with. Change it in `functions.json`; the next delivery sets it back to that.
 
+**Workflows and Lambdas switched to an earlier version** on dev or test (an opened item's **Versions** card, **Make
+live**) run that version, pinned, until they are unpinned; git still has the version they were switched away from.
+Local changes' Workflows side lists them as **Not in git**. In your clone of the automations repository, the kit's
+`bin/pull-back-switched.sh` takes every item pinned on the stage back as one pull request:
+`bash /tmp/censhare-kit/bin/pull-back-switched.sh --cell https://<cell>/solution-console/ --stage <dev|test> [--into <branch>]`.
+- Each workflow's definition and its entry in `workflows.json`, each Lambda's `functions/<image>/` folder and its entry
+  in `functions.json`, as the commit of its pinned version has them, on top of the base's newest commit. Nothing else.
+- From dev, into the branch the cell follows (or `--into`); from test, always into the default branch.
+- Refused: an item the base changed beyond the version its switch left, even a change merged before the switch and never
+  promoted (merge that one by hand, with the `git checkout` it prints), and
+  a Lambda whose image another function shares. An item the base already matches is left alone.
+- After the merge and the delivery (on test: the promotion), Unpin each one: nothing changes.
+- Unpin it before you switch it again: a switch from a pin is checked against what the first switch left, so the
+  pull-back would refuse it because of your own merged pull-back.
+
 ## When something fails
 | You see | It means | Do |
 |---|---|---|
@@ -292,6 +307,8 @@ automations repository, the kit's `bin/pull-back-workflows.sh` takes them back:
 | The cell refused the functions: ECR's scan of an image ended other than complete (such as UNSUPPORTED_IMAGE or FAILED) | ECR couldn't scan the image, for example one with no package list ECR knows, such as a `scratch` or distroless base | Build it on a base image ECR can scan, such as an AWS Lambda base image |
 | The activation failed: `has not ended; activate again in a few minutes` | ECR's scan of the image hadn't ended within 5 minutes, or never will for a base ECR can't scan | Activate again in a few minutes; if it keeps failing, build on an AWS Lambda base image |
 | The cell refuses functions.json: a function asks for the cell's describe model, and the cell has no AI model for its functions | The function has `"ai": "describe"`, and the cell was deployed before functions could use its model | Ask Censhare to roll the cell forward, or deliver the function without `"ai"` |
+| The cell refuses functions.json: a function names secrets, and this cell has none for its functions | The function has `"secrets"`, and the cell was deployed before functions could use them | Ask Censhare to roll the cell forward, or deliver the function without `"secrets"` |
+| A function's call to Secrets Manager for its secret finds no secret (ResourceNotFoundException) | No admin has added that secret on this cell yet | Ask the customer's admin to add it in the Solution Console, Environment values, "Secrets" |
 | The cell refuses functions.json: it leaves out a function the cell's deployed workflows still call | A workflow the cell runs calls a function this push removes | Push the workflows without the call first (keep the function), then remove the function |
 | `already; this build` or `another run stored this commit first` | This commit was stored before, from another build of it | Nothing to do: the first package is the commit's. A fixed build time avoids a second build |
 

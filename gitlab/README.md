@@ -1,6 +1,6 @@
 # GitLab
 
-Two things, from the Censhare partner kit v2026.11.30-67684634:
+Two things, from the Censhare partner kit v2026.12.02-54a92849:
 
 | | What it is | What you do with it |
 |---|---|---|

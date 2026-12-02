@@ -5,6 +5,7 @@ pull-back.sh --cell runs it; in the partner kit it is bin/cell-capture.py, next 
 
     cell-capture.py --cell https://<cell>/solution-console/ --out <zip> [--capture] [--follows <json>]
     cell-capture.py --cell https://<cell>/solution-console/ --out <json> --workflows
+    cell-capture.py --cell https://<cell>/solution-console/ --out <json> --pins <dev|test>
 
 With --workflows (#1597, pull-back-workflows.sh), steps 1 and 2 as below, then the workflows' and functions' live
 changes as the Local changes tab's Workflows side has them (GET /portal/workflow-changes/export): the changed
@@ -34,6 +35,11 @@ JSON into --out. Exit 3 when nothing differs.
    names the customer API and the cell is a dev cell: its sourceKey, else, for a console built without a stage, the
    capture's own stage when it is dev (as the Deployments tab falls back to the cell's stage, #1467 review). Nothing is
    written otherwise, and a read that fails stops nothing.
+
+5. With --pins <dev|test> instead of a capture (pull-back-switched.sh, #1561): the workflows and Lambdas switched to an
+   earlier version on that stage (GET <customerApi>/portal/<stage>/pins, as the Workflows tab reads them), into --out as
+   {"cell", "stage", "pins": [...], "follows"}: only the pins whose switch went through, each with the commit of the version it is
+   on; on dev also the branch the cell follows, as --follows reads it. Needs cli.json to name the customer API.
 
 Without --capture it refuses a newest capture that no longer says what differs: the cell booted another release since,
 its live status lists other changes, or a file's sha256 there differs from the capture's (edited again since, #1442).
@@ -273,6 +279,19 @@ def follows(cfg, bearer, key):
     return {'repository': repository, 'branch': branch}
 
 
+def switched(cfg, bearer, stage, cell):
+    """The pins of a stage whose switch went through (lambda/customer-api/index.mjs, pins), as --pins writes them."""
+    answer = get_json(f'{cfg["customerApi"].rstrip("/")}/portal/{stage}/pins', bearer)
+    got = answer.get('pins') if isinstance(answer, dict) else None
+    if not isinstance(got, dict) or not isinstance(got.get(stage, []), list):
+        raise Failed('the customer API answered pins in a form this kit does not read: use the kit of the edition the cell runs')
+    pins = [p for p in got.get(stage, []) if isinstance(p, dict) and p.get('state', 'pinned') == 'pinned']
+    out = {'cell': cell, 'stage': stage, 'pins': pins, 'follows': None}
+    if stage == 'dev':
+        out['follows'] = follows(cfg, bearer, cfg.get('sourceKey') or 'dev')
+    return out
+
+
 def open_browser(url):
     """PULLBACK_BROWSER (a command, the address appended) when set, else the system's browser; never waited for."""
     cmd = os.environ.get('PULLBACK_BROWSER')
@@ -434,13 +453,23 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--capture', action='store_true')
     ap.add_argument('--follows')
+    ap.add_argument('--pins', choices=('dev', 'test'))
     ap.add_argument('--workflows', action='store_true')
     a = ap.parse_args()
     if a.workflows and (a.capture or a.follows):
         raise Failed('--workflows takes neither --capture nor --follows')
+    if a.pins and (a.workflows or a.capture or a.follows):
+        raise Failed('--pins takes none of --workflows, --capture or --follows')
     cfg = cell_config(a.cell)
+    if a.pins and not cfg.get('customerApi'):
+        raise Refused('the cell\'s cli.json names no customer API, so its switched workflows and Lambdas cannot be read: '
+                      'is its console built with one (scripts/publish-app.sh)?')
     bearer = sign_in(cfg)
     check_token(cfg, bearer)
+    if a.pins:
+        with open(a.out, 'w') as fh:
+            json.dump(switched(cfg, bearer, a.pins, urllib.parse.urlsplit(cell_base(a.cell)).hostname.split('.')[0]), fh)
+        return 0
     if a.workflows:
         return take_workflows(cfg, bearer, a.out)
     rc = take(cfg, bearer, a)

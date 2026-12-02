@@ -18,6 +18,7 @@ your pipeline fetches the kit's scripts at the version it names.
 | **GitLab** (gitlab.com) | `gitlab/example/` | [gitlab/example/README.md](gitlab/example/README.md) |
 | **AWS CodeCommit**, no CI of your own: the customer hosts the repository, Censhare sets it up | nothing | [codecommit/README.md](codecommit/README.md) |
 | **Workflows and functions** (automations), on GitHub | `automations/` | [automations/README.md](automations/README.md) |
+| **Workflows and functions** (automations), on GitLab | `automations/workflows/` and `functions/`, and `gitlab/example/.gitlab-ci.yml` with its jobs on `.censhare-deliver-functions` | [automations/README.md](automations/README.md#on-gitlab-or-codecommit), "On GitLab" |
 | **Another CI** with OIDC sign-in to AWS | nothing | `bin/deliver.sh`, in [REFERENCE.md](REFERENCE.md#commands) |
 
 GitLab self-managed isn't supported yet: mirror to gitlab.com or GitHub, or use CodeCommit.
