@@ -21,7 +21,7 @@ repository, start from your git's example ([README.md](README.md)); every field,
 |---|---|
 | GitHub, with Actions | Copy [github/](github/README.md), rename the package, set the variables, and push. Each push to the delegated branch delivers. |
 | GitLab on gitlab.com, with CI | Copy [gitlab/example/](gitlab/example/README.md), the same way. |
-| Workflows and functions | Copy [automations/](automations/README.md), a repository of its own next to the customization's. |
+| Workflows and functions | Copy [automations/](automations/README.md) on GitHub, or [gitlab/workflows/](gitlab/workflows/README.md) on GitLab: a repository of its own next to the customization's. |
 | Another CI with OIDC sign-in to AWS | The same kit, without the Action: `bin/deliver.sh` with `--publisher-role` ([REFERENCE.md](REFERENCE.md#commands)). |
 | No CI of your own | The customer can host the repository in AWS CodeCommit, in their own AWS account, where a ready-made pipeline delivers each push. Ask Censhare to set it up with the customer ([codecommit/](codecommit/README.md)). |
 | No delivery work on your side at all | Censhare professional services can build and deliver the package for the customer, through the same path. |
@@ -88,8 +88,8 @@ Until then, mirror the repository to gitlab.com or GitHub, or use CodeCommit.
   **The kit can build the images for you**, from GitHub, GitLab or CodeCommit: each image you name plainly
   (`"image": "checks"`) from `functions/checks/` (its `Dockerfile`), as a single linux/arm64 image, after
   `functions/build.sh` if you have one (to package a Java function, say), then it goes on as above. The kit's GitHub
-  `automations/` workflow does it as it is; on GitLab, extend the template's `.censhare-deliver-functions` (the kit's
-  `automations/README.md`); on CodeCommit, the customer deploys the CodeCommit template with `Functions=yes` (#1526).
+  `automations/` workflow does it as it is, and so does the GitLab `gitlab/workflows/` project (its jobs extend the
+  template's `.censhare-deliver-functions`); on CodeCommit, the customer deploys the CodeCommit template with `Functions=yes` (#1526).
   Start each `Dockerfile` from AWS's Lambda base images on `public.ecr.aws` (`public.ecr.aws/lambda/python`, `…/java`,
   `…/nodejs`), not Docker Hub's (`python:…`, `node:…`): the build pulls anonymously from shared addresses, and Docker Hub's rate limit can then fail a delivery (429). Workflows
   alone need no `Functions=yes`: they may call functions delivered another way, by their names in a
@@ -255,7 +255,7 @@ automations repository, the kit's `bin/pull-back-workflows.sh` takes them back:
 `bash /tmp/censhare-kit/bin/pull-back-workflows.sh --cell https://<cell>/solution-console/ [--into <branch>]`.
 - It writes them into the files `workflows.json` names and into `functions/functions.json`, on a branch from the
   commit the cell was delivered from, with the cell's own values turned back into placeholders: `${function:<name>}`,
-  `${bus}`, `${censhare}`, `${censhare-login}`.
+  `${bus}`, `${censhare}`, `${censhare-login}`, `${secret:<name>}`.
 - An image or an environment variable changed live is named, not taken back: the image is built from your repository.
 - A function's `concurrency` changed in the AWS console is not seen at all: Lambda keeps no delivered value to compare
   with. Change it in `functions.json`; the next delivery sets it back to that.
@@ -307,8 +307,11 @@ Local changes' Workflows side lists them as **Not in git**. In your clone of the
 | The cell refused the functions: ECR's scan of an image ended other than complete (such as UNSUPPORTED_IMAGE or FAILED) | ECR couldn't scan the image, for example one with no package list ECR knows, such as a `scratch` or distroless base | Build it on a base image ECR can scan, such as an AWS Lambda base image |
 | The activation failed: `has not ended; activate again in a few minutes` | ECR's scan of the image hadn't ended within 5 minutes, or never will for a base ECR can't scan | Activate again in a few minutes; if it keeps failing, build on an AWS Lambda base image |
 | The cell refuses functions.json: a function asks for the cell's describe model, and the cell has no AI model for its functions | The function has `"ai": "describe"`, and the cell was deployed before functions could use its model | Ask Censhare to roll the cell forward, or deliver the function without `"ai"` |
+| The cell refuses the workflows: a host is not one of the hosts a secret allows | The flow calls a host the customer's admins didn't allow for that secret | Ask the customer's admin to add the host to the secret in the Solution Console (Environment values, Secrets), or call one of its hosts |
+| The cell refuses the workflows: a secret used for an outside call is not added on this cell, or has no allowed hosts | The secret isn't on this cell yet, is a plain value, or has no allowed hosts | Ask the customer's admin to add it as an API key, basic auth or OAuth client, with its allowed hosts |
 | The cell refuses functions.json: a function names secrets, and this cell has none for its functions | The function has `"secrets"`, and the cell was deployed before functions could use them | Ask Censhare to roll the cell forward, or deliver the function without `"secrets"` |
 | A function's call to Secrets Manager for its secret finds no secret (ResourceNotFoundException) | No admin has added that secret on this cell yet | Ask the customer's admin to add it in the Solution Console, Environment values, "Secrets" |
+| A function's call to Secrets Manager for its secret fails with InvalidRequestException, seconds after an admin deleted it | Secrets Manager is still finishing the delete | Nothing: a few seconds later the read finds no secret (ResourceNotFoundException). If it persists, it's another refusal: report it, don't treat it as no secret |
 | The cell refuses functions.json: it leaves out a function the cell's deployed workflows still call | A workflow the cell runs calls a function this push removes | Push the workflows without the call first (keep the function), then remove the function |
 | `already; this build` or `another run stored this commit first` | This commit was stored before, from another build of it | Nothing to do: the first package is the commit's. A fixed build time avoids a second build |
 

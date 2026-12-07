@@ -3,7 +3,7 @@
 Copy this folder into a new GitHub repository of yours. It holds workflows that react to Censhare's events and the
 functions they call, and delivers both from GitHub Actions to the customer's cells, without a restart. This is a
 repository of its own, next to your customization's (the kit's `github/`). From the `automations/` folder of
-the Censhare partner kit v2026.12.02-54a92849.
+the Censhare partner kit v2026.12.07-a5f05ae9.
 
 ```
 workflows/workflows.json         which workflows, the event that starts each one, its timeout
@@ -64,7 +64,7 @@ functions with `PACKAGE_TYPE=functions`, which needs Docker with the image built
 builds it):
 
 ```sh
-git clone --depth 1 --branch v2026.12.02-54a92849 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
+git clone --depth 1 --branch v2026.12.07-a5f05ae9 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
 python3 -m unittest discover -s functions/hello
 docker buildx build --platform linux/arm64 --provenance=false --sbom=false --load -t hello functions/hello
 bash /tmp/censhare-kit/bin/validate.sh .
@@ -72,23 +72,11 @@ PACKAGE_TYPE=functions bash /tmp/censhare-kit/bin/validate.sh .
 ```
 
 ## On GitLab or CodeCommit
-- **GitLab:** start from the kit's `gitlab/example/.gitlab-ci.yml`, and have its `deliver-dev` and `deliver-test` jobs
-  extend `.censhare-deliver-functions` instead of `.censhare-deliver`. That job has Docker (GitLab's `docker:dind`
-  service) and has the kit build the images, as here, then deliver the functions and the workflows after them. Set the
-  same variables as CI/CD variables (Settings → CI/CD → Variables). `deliver-dev` becomes:
-
-  ```yaml
-  deliver-dev:
-    extends: .censhare-deliver-functions
-    variables: { CENSHARE_STAGE: dev }
-    before_script:
-      - '[ -n "$CENSHARE_PUBLISHER_ROLE" ] || { echo "Set the CI/CD variable CENSHARE_PUBLISHER_ROLE to the publisher role the customer gave you for main."; exit 1; }'
-      - !reference [.censhare-deliver-functions, before_script]
-    rules:
-      - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
-    resource_group: censhare-deliver-dev
-  ```
-
+- **GitLab:** copy the kit's `gitlab/workflows/` instead: the same workflows and functions, with a `.gitlab-ci.yml`
+  whose `deliver-dev` and `deliver-test` jobs extend `.censhare-deliver-functions`. That job has Docker (GitLab's
+  `docker:dind` service) and has the kit build the images, as here, then deliver the functions and the workflows after
+  them. Set the same variables as CI/CD variables (Settings → CI/CD → Variables). The jobs are in
+  [gitlab/workflows/.gitlab-ci.yml](../gitlab/workflows/.gitlab-ci.yml).
   On gitlab.com's x86 runners the job registers QEMU first to build for linux/arm64; with an arm64 runner
   (`tags: [saas-linux-small-arm64]`) it builds natively, faster. A repository with workflows only can keep
   `.censhare-deliver`, which needs no Docker. The extra dev cells job (`.censhare-deliver-dev-cells`) has no Docker:

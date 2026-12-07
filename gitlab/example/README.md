@@ -3,7 +3,7 @@
 Copy this folder into a new project of yours on gitlab.com. It holds your Censhare customization package and delivers
 it, from GitLab CI, to the Censhare HyperScaler cells of the customer you work for. Censhare never gets a copy of your
 repository, only the package each push delivers. From the `gitlab/example/` folder of the Censhare partner kit
-v2026.12.02-54a92849.
+v2026.12.07-a5f05ae9.
 
 ```
 customization.json                        what the package is, and the folders it owns
@@ -73,7 +73,7 @@ The reason is in the job's log, not in the cell's Logs page:
 Check the package on your own machine before you push, with no AWS (only python3):
 
 ```sh
-git clone --depth 1 --branch v2026.12.02-54a92849 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
+git clone --depth 1 --branch v2026.12.07-a5f05ae9 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
 bash /tmp/censhare-kit/bin/validate.sh .
 ```
 

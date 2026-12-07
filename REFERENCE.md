@@ -86,6 +86,7 @@ Each flow:
 | `trigger` | What starts it: an event or a webhook (below). |
 | `timeoutMinutes` | How long a run may take in all, 1 to 525600 (a year). Default 15. |
 | `dedupe` | Optional: start once per key. `by` lists 1 to 4 of the event's members (`"id"` or `"detail.<member>"`); `days`, 1 to 365, is how long a key is remembered (left out: for good). For example `{ "by": ["detail.assetId"], "days": 7 }`. |
+| `secrets` | Optional: 1 to 10 of the cell's secrets its HTTP tasks call an outside service with, as `"Authentication": { "ConnectionArn": "${secret:crm-api-key}" }` and a fixed `https://<host>/<path>`, the host in lower case (only the path may come from the run, through `States.Format`). The customer's admins add each secret in the Solution Console as an API key, basic auth or OAuth client, with the hosts it may go to; the cell refuses a host they didn't allow. Never set `Authorization`, `Cookie`, `Proxy-Authorization` or the API key's header yourself: the secret's connection signs the call. A plain-value secret is for functions only. |
 
 `trigger`, an event:
 
@@ -166,7 +167,8 @@ A function with an `event` or `schedule` trigger may not have a name ending in `
   (Environment values, "Secrets"). The function gets `CENSHARE_FUNCTION_SECRETS`, a JSON object of each name to its full
   name, and reads the value with Secrets Manager's `GetSecretValue`. A plain value is what the admin typed; a guided one
   is JSON: `{"kind":"api-key","header","value"}`, `{"kind":"basic","username","password"}` or
-  `{"kind":"oauth-client","tokenUrl","clientId","clientSecret","scope"?}`. Until it's added, the read finds no secret.
+  `{"kind":"oauth-client","tokenUrl","clientId","clientSecret","scope"?}`. Until it's added, the read finds no secret
+  (`ResourceNotFoundException`); for a few seconds after a delete it gets `InvalidRequestException` instead.
   Read it per call (or cache it a few minutes), so a new value needs no delivery. Only functions delivered as images can
   name secrets.
 
@@ -217,7 +219,7 @@ needs; a self-hosted runner needs bash, git, jq, python3, Node (for workflows) a
 `gitlab/deliver.gitlab-ci.yml` of the kit, included by URL at the kit's version and extended by your jobs
 (the kit's `gitlab/example/.gitlab-ci.yml`): `.censhare-deliver` for a stage, `.censhare-deliver-dev-cells` for the extra dev
 cells, both without Docker, for customizations and workflows; `.censhare-deliver-functions` for an automations project
-with functions. That one runs in Docker's own image (from ECR Public) with GitLab's `docker:dind` service over TLS, sets
+with functions (the kit's `gitlab/workflows/.gitlab-ci.yml`). That one runs in Docker's own image (from ECR Public) with GitLab's `docker:dind` service over TLS, sets
 `BUILD_IMAGES=yes`, registers QEMU on an x86 runner to build for linux/arm64 (`CENSHARE_BINFMT_IMAGE`), and waits up to
 `CENSHARE_DOCKER_WAIT_SECONDS` (60) for Docker to answer. Each runs the kit's `bin/deliver.sh` at its own version, and
 reads the branch and the push from GitLab's own variables.

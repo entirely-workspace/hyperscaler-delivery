@@ -18,7 +18,7 @@ your pipeline fetches the kit's scripts at the version it names.
 | **GitLab** (gitlab.com) | `gitlab/example/` | [gitlab/example/README.md](gitlab/example/README.md) |
 | **AWS CodeCommit**, no CI of your own: the customer hosts the repository, Censhare sets it up | nothing | [codecommit/README.md](codecommit/README.md) |
 | **Workflows and functions** (automations), on GitHub | `automations/` | [automations/README.md](automations/README.md) |
-| **Workflows and functions** (automations), on GitLab | `automations/workflows/` and `functions/`, and `gitlab/example/.gitlab-ci.yml` with its jobs on `.censhare-deliver-functions` | [automations/README.md](automations/README.md#on-gitlab-or-codecommit), "On GitLab" |
+| **Workflows and functions** (automations), on GitLab | `gitlab/workflows/` | [gitlab/workflows/README.md](gitlab/workflows/README.md) |
 | **Another CI** with OIDC sign-in to AWS | nothing | `bin/deliver.sh`, in [REFERENCE.md](REFERENCE.md#commands) |
 
 GitLab self-managed isn't supported yet: mirror to gitlab.com or GitHub, or use CodeCommit.
@@ -45,7 +45,7 @@ What your pipeline runs. Don't copy it: it's fetched at the version your pipelin
 | | |
 |---|---|
 | `action.yml` | The GitHub Action: `uses: entirely-workspace/hyperscaler-delivery@<kit version>` |
-| `gitlab/deliver.gitlab-ci.yml` | The GitLab template the GitLab example includes |
+| `gitlab/deliver.gitlab-ci.yml` | The GitLab template both GitLab projects include (`gitlab/example/`, `gitlab/workflows/`) |
 | `bin/`, `lib/`, `docs/events/` | The scripts and checks the pipelines run. `bin/validate.sh` checks your package on your own machine, with no AWS |
 
 **Copied the `starter/` folder from an older kit?** It's now `github/` and `gitlab/example/`, one CI each.
