@@ -1,4 +1,4 @@
-# censhare HyperScaler partner kit v2026.12.07-a5f05ae9: deliver this commit's customization package, or its workflows and
+# censhare HyperScaler partner kit v2026.12.07-8596f495: deliver this commit's customization package, or its workflows and
 # functions, from GitLab CI. Two projects of the kit include it: gitlab/example/ (a customization, .censhare-deliver) and
 # gitlab/workflows/ (workflows and functions, .censhare-deliver-functions below).
 #
@@ -26,7 +26,7 @@
     # customization with Python, workflows with Node (#762; Amazon Linux 2023's nodejs, hence this image version).
     - yum install -q -y git jq python3 nodejs >/dev/null
     # The kit at this template's own version: the scripts it was tested with.
-    - git clone -q --depth 1 --branch "v2026.12.07-a5f05ae9" "$CENSHARE_KIT" "$CENSHARE_KIT_DIR"
+    - git clone -q --depth 1 --branch "v2026.12.07-8596f495" "$CENSHARE_KIT" "$CENSHARE_KIT_DIR"
   script:
     - export AWS_REGION="$CENSHARE_REGION" AWS_DEFAULT_REGION="$CENSHARE_REGION"
     - creds=$(aws sts assume-role-with-web-identity --role-arn "$CENSHARE_PUBLISHER_ROLE" --role-session-name "gitlab-$CI_JOB_ID" --web-identity-token "$CENSHARE_OIDC" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
@@ -77,7 +77,7 @@
     - apk add -q --no-cache bash git jq python3 nodejs aws-cli coreutils >/dev/null
     - waited=0; until docker info >/dev/null 2>&1; do [ "$waited" -lt "$CENSHARE_DOCKER_WAIT_SECONDS" ] || { echo "Docker did not answer in $CENSHARE_DOCKER_WAIT_SECONDS seconds at $DOCKER_HOST. Is the runner privileged, with /certs/client shared (gitlab.com's are)?"; exit 1; }; sleep 2; waited=$((waited + 2)); done
     - arch=$(docker version --format '{{.Server.Arch}}'); [ "$arch" = arm64 ] || docker run --privileged --rm "$CENSHARE_BINFMT_IMAGE" --install arm64 >/dev/null || { echo "Could not register QEMU for linux/arm64 on this $arch runner ($CENSHARE_BINFMT_IMAGE). Use an arm64 runner (tags [saas-linux-small-arm64]) or a privileged one."; exit 1; }
-    - git clone -q --depth 1 --branch "v2026.12.07-a5f05ae9" "$CENSHARE_KIT" "$CENSHARE_KIT_DIR"
+    - git clone -q --depth 1 --branch "v2026.12.07-8596f495" "$CENSHARE_KIT" "$CENSHARE_KIT_DIR"
   script:
     - export AWS_REGION="$CENSHARE_REGION" AWS_DEFAULT_REGION="$CENSHARE_REGION"
     - creds=$(aws sts assume-role-with-web-identity --role-arn "$CENSHARE_PUBLISHER_ROLE" --role-session-name "gitlab-$CI_JOB_ID" --web-identity-token "$CENSHARE_OIDC" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)

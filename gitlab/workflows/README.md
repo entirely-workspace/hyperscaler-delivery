@@ -3,7 +3,7 @@
 Copy this folder into a new project of yours on gitlab.com. It holds workflows that react to Censhare's events and the
 functions they call, and delivers both from GitLab CI to the customer's cells, without a restart. This is a project
 of its own, next to your customization's (the kit's `gitlab/example/`). From the `gitlab/workflows/` folder of the
-Censhare partner kit v2026.12.07-a5f05ae9.
+Censhare partner kit v2026.12.07-8596f495.
 
 <!-- In censhare-hyperscaler this folder has no workflows/ or functions/: build-kit.sh copies them, and .gitignore, in
      from partner-kit/automations/, so the example is kept once. The built kit has them. -->
@@ -86,7 +86,7 @@ Check before you push, with no AWS. `validate.sh` checks one kind at a time: the
 functions with `PACKAGE_TYPE=functions`, which needs Docker with the image built for linux/arm64:
 
 ```sh
-git clone --depth 1 --branch v2026.12.07-a5f05ae9 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
+git clone --depth 1 --branch v2026.12.07-8596f495 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
 python3 -m unittest discover -s functions/hello
 docker buildx build --platform linux/arm64 --provenance=false --sbom=false --load -t hello functions/hello
 bash /tmp/censhare-kit/bin/validate.sh .

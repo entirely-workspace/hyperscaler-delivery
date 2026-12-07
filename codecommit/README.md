@@ -3,7 +3,7 @@
 For a partner with no CI of their own. The customer hosts the repository in AWS CodeCommit, in their own AWS account,
 with a pipeline (AWS CodeBuild) that delivers each push. Censhare sets both up with the customer. There's nothing to
 copy from this folder: you get a repository that is ready to push to. From the `codecommit/` folder of the
-Censhare partner kit v2026.12.07-a5f05ae9.
+Censhare partner kit v2026.12.07-8596f495.
 
 The package is the same as on GitHub or GitLab (the kit's `github/`). Only who runs the pipeline differs:
 

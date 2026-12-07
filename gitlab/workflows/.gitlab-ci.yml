@@ -1,11 +1,11 @@
-# censhare HyperScaler partner kit v2026.12.07-a5f05ae9: your workflows and functions, on GitLab. Each push to a delegated
+# censhare HyperScaler partner kit v2026.12.07-8596f495: your workflows and functions, on GitLab. Each push to a delegated
 # branch builds the functions' images, then stores this commit's functions and workflows once, by digest, in the
 # customer's package store and activates them in that branch's stage, functions first: main → dev, test → test (only if
 # the customer delegated test to you). Prod is never delivered by a pipeline: the customer approves what test ran.
 # CI/CD variables: CENSHARE_CUSTOMER, CENSHARE_PACKAGES_BUCKET, CENSHARE_PUBLISHER_ROLE (main's), and
 # CENSHARE_PUBLISHER_ROLE_TEST if test is delegated: each delegated branch has its own role, which trusts that branch only.
 include:
-  - remote: https://raw.githubusercontent.com/entirely-workspace/hyperscaler-delivery/v2026.12.07-a5f05ae9/gitlab/deliver.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/entirely-workspace/hyperscaler-delivery/v2026.12.07-8596f495/gitlab/deliver.gitlab-ci.yml
 
 # .censhare-deliver-functions: Docker (GitLab's docker:dind service), the kit building each image from functions/<image>/
 # as one linux/arm64 image, then the functions delivered and the workflows after them. On an arm64 runner it builds
