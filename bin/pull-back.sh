@@ -6,7 +6,8 @@
 # In the partner kit it is bin/pull-back.sh, next to bin/validate.sh.
 #
 #   pull-back.sh --cell <console address> [--capture] [--package <vendor>/<package>] [--into <branch>] [--no-push]
-#   pull-back.sh --from <capture zip> [--package <vendor>/<package>] [--into <branch>] [--no-push]
+#                [--allow-conflict]
+#   pull-back.sh --from <capture zip> [--package <vendor>/<package>] [--into <branch>] [--no-push] [--allow-conflict]
 #
 #   --cell      the cell's Solution Console, as the Local changes tab shows it (https://<cell>/solution-console/): signs
 #               you in in the browser and takes the cell's newest capture (cell-capture.py, next to this script)
@@ -16,9 +17,13 @@
 #               branch the cell follows, else origin's default branch). One from a test or prod cell always goes into
 #               the default branch: never a push to it.
 #   --no-push   commit on the branch in this clone, push nothing
+#   --allow-conflict   go on when the branch the pull request goes into has changed a captured file since the commit
+#               the cell runs (another stage's change, merged first): the pull request then conflicts there
 #
-# What it does: checks the capture (format 1, each file what capture.json says, every path one a package may own),
-# checks out the package's commit the cell runs as pullback/<cell>/<vendor>/<package>/<yyyymmdd-hhmmss>, copies each file into the package's
+# What it does: checks the capture (format 1 or 2, each file what capture.json says, every path one a package may own),
+# says how many environment-specific paths the capture left out (format 2: they stay the cell's own, #1869), checks
+# that the base has not changed a captured file since the commit the cell runs (the first pull request merged wins;
+# --allow-conflict goes on), checks out the package's commit the cell runs as pullback/<cell>/<vendor>/<package>/<yyyymmdd-hhmmss>, copies each file into the package's
 # source folder byte for byte, adds each file's folder to "owns", writes the hotfolder rules into settings.ingest,
 # checks the package (validate.sh), commits and pushes with your own credentials. On CodeCommit it opens the pull
 # request with the AWS CLI; on GitHub and GitLab (hosted or self-hosted) and any other host it names the branch and
@@ -36,8 +41,8 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 fail()   { echo "error: $*" >&2; exit 2; }
 refuse() { echo "refused: $*" >&2; exit 1; }
-usage()  { sed -n '8,18p' "$0" | sed 's/^# \{0,1\}//'; }
-FROM="" CELL="" CAPTURE=0 PKG="" INTO="" PUSH=1
+usage()  { sed -n '8,21p' "$0" | sed 's/^# \{0,1\}//'; }
+FROM="" CELL="" CAPTURE=0 PKG="" INTO="" PUSH=1 ALLOW=0
 while [ $# -gt 0 ]; do
   case $1 in
     --from) FROM=${2:-}; shift 2 || fail "--from needs a file" ;;
@@ -46,6 +51,7 @@ while [ $# -gt 0 ]; do
     --package) PKG=${2:-}; shift 2 || fail "--package needs <vendor>/<package>" ;;
     --into) INTO=${2:-}; shift 2 || fail "--into needs a branch" ;;
     --no-push) PUSH=0; shift ;;
+    --allow-conflict) ALLOW=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; fail "unknown option $1" ;;
   esac
@@ -116,17 +122,37 @@ with z:
         refuse('the zip has no capture.json')
     except ValueError as e:
         refuse(f'capture.json is not JSON: {e}')
-    if not isinstance(cap, dict) or cap.get('format') != 1:
-        refuse(f'capture.json is format {cap.get("format") if isinstance(cap, dict) else "?"}; this pull-back reads format 1: use the kit of the edition the cell runs')
+    fmt = cap.get('format') if isinstance(cap, dict) else '?'
+    if fmt not in (1, 2):
+        refuse(f'capture.json is format {fmt}; this pull-back reads formats 1 and 2: use the kit of the edition the cell runs')
+    def below_app(p):
+        return isinstance(p, str) and re.match(r'^app/[^/]', p) and not p.endswith('/') and '//' not in p \
+            and posixpath.normpath(p) == p and '..' not in p.split('/')
+    # Format 2 (#2031, #1869): the marked paths the capture left out, each a path and its kind, no contents. Format 1
+    # never writes the list, so one found there is not read. Read in full, as the files are: an entry that is no
+    # marked path is a capture this kit does not read.
+    marks = []
+    if fmt == 2:
+        if not isinstance(cap.get('environmentSpecific'), list):
+            refuse('capture.json is format 2 but has no environmentSpecific list (empty when nothing was left out)')
+        for m in cap['environmentSpecific']:
+            if not isinstance(m, dict) or not below_app(m.get('path')) or m.get('kind') not in ('file', 'folder'):
+                refuse(f'{json.dumps(m)[:200]} in environmentSpecific is not a marked path (app/..., "file" or "folder"): '
+                       f'use the kit of the edition the cell runs')
+            marks.append((m['path'], m['kind']))
     files = cap.get('files') or []
     listed, owners = set(), []
     for f in files:
         p = f.get('path') if isinstance(f, dict) else None
-        if not isinstance(p, str) or not re.match(r'^app/[^/]', p) or p.endswith('/') or '//' in p \
-                or posixpath.normpath(p) != p or '..' in p.split('/'):
+        if not below_app(p):
             refuse(f'{p!r} is not a path below censhare-Server/app')
         if f.get('change') not in ('changed', 'added'):
-            refuse(f'{p}: change "{f.get("change")}" is not one format 1 writes')
+            refuse(f'{p}: change "{f.get("change")}" is not one format {fmt} writes')
+        # A path the cell keeps as its own never goes to git (merge rule 3): a capture that carries it anyway does not read.
+        for mp, kind in marks:
+            if p == mp or (kind == 'folder' and p.startswith(mp + '/')):
+                refuse(f'{p} is in the capture, though capture.json lists {mp} as environment-specific, left out: '
+                       f'such a path stays the cell\'s own')
         # The file's folder, the way packages own command configuration. A file own_ok allows on its own (the EventBridge
         # publisher's two command files, whose folder is the edition's) can't be delivered yet: the publish, the
         # intake and the boot take only folders in owns. Refused here rather than by the package's check later.
@@ -163,6 +189,7 @@ with z:
     if extra:
         refuse(f'the zip holds files capture.json has not listed: {", ".join(extra)}')
 json.dump(cap, open(os.path.join(out, 'capture.json'), 'w'))
+open(os.path.join(out, 'left-out'), 'w').write(str(len(marks)))
 open(os.path.join(out, 'owners'), 'w').write(''.join(o + '\n' for o in owners))   # one a line: a folder may hold a space
 PY
 C="$W/capture.json"
@@ -172,9 +199,14 @@ case $stage in dev|test|prod) ;; *) refuse "capture.json names no stage (dev, te
 [[ "$at" =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2}) ]] || refuse "capture.json has no capturedAt"
 # To the second: two captures of one cell in the same minute are two pull-backs (#1354 review).
 when="${BASH_REMATCH[1]}${BASH_REMATCH[2]}${BASH_REMATCH[3]}-${BASH_REMATCH[4]}${BASH_REMATCH[5]}${BASH_REMATCH[6]}"
+# Merge rule 3 (#1869): environment-specific paths never go to git. A format 2 capture left them out and names them;
+# how many is said here and in the pull request, never which (they are the cell's own, not the package's).
+LEFT=$(cat "$W/left-out"); LEFT_OUT=""
+[ "$LEFT" = 0 ] || { LEFT_OUT="left out $LEFT environment-specific paths"; [ "$LEFT" != 1 ] || LEFT_OUT="left out 1 environment-specific path"; }
 if [ "$(jq -r '(.files // []) | length' "$C")" = 0 ] && [ "$(jq -r '.settings // {} | length' "$C")" = 0 ]; then
-  echo "$cell is in sync with its release ($at): nothing to pull back"; exit 0
+  echo "$cell is in sync with its release ($at): nothing to pull back${LEFT_OUT:+ ($LEFT_OUT)}"; exit 0
 fi
+[ -z "$LEFT_OUT" ] || echo "$LEFT_OUT: marked on $cell to stay the cell's own, so not in the capture"
 
 # 2. The package, and the commit the cell runs.
 names=$(jq -r '.release.packages[]?.name' "$C")
@@ -192,11 +224,17 @@ REV=$(jq -r --arg p "$PKG" '.release.packages[] | select(.name == $p) | .commit'
 git cat-file -e "$REV^{commit}" 2>/dev/null || git fetch -q origin "$REV" 2>/dev/null \
   || refuse "the commit $cell runs for $PKG, $REV, is not in this repository: is it the package's clone?"
 # The package's folder at that commit: the customization.json with its vendor and package.
-DIR=""
+DIR="" SPEC=""
 while IFS= read -r f; do
-  [ "$(git show "$REV:$f" 2>/dev/null | jq -r '"\(.vendor)/\(.package)"' 2>/dev/null)" = "$PKG" ] && { DIR=$(dirname "$f"); break; }
+  [ "$(git show "$REV:$f" 2>/dev/null | jq -r '"\(.vendor)/\(.package)"' 2>/dev/null)" = "$PKG" ] && { DIR=$(dirname "$f"); SPEC=$f; break; }
 done < <(git ls-tree -r --name-only "$REV" | grep -E '(^|/)customization\.json$')
 [ -n "$DIR" ] || refuse "no customization.json of $PKG at $REV"
+# The package's source folder at that commit, from the repository's top: where step 4 writes each file, and where the
+# conflict check (step 3) looks for it.
+SRCDIR=$(git show "$REV:$SPEC" | python3 -I -c 'import json, posixpath, sys
+s = json.load(sys.stdin).get("source")
+print(posixpath.normpath(posixpath.join(sys.argv[1], s)) if isinstance(s, str) and s else "")' "$DIR" 2>/dev/null)
+[ -n "$SRCDIR" ] || refuse "the customization.json of $PKG at $REV names no source folder"
 
 # 3. The branch and where its pull request goes.
 DEFAULT=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null); DEFAULT=${DEFAULT#origin/}
@@ -258,6 +296,35 @@ if [ -n "$done_as" ]; then
   [ "$done_as" = "$BR" ] && refuse "the branch $BR already exists: this capture was pulled back"
   p=${done_as#pullback/$cell/}; refuse "this capture was already pulled back into ${p%/$when} ($done_as): a capture's changes go into one package"
 fi
+# Merge rule 4 (#1869, #2031): the same file changed on two stages, and the first pull request merged wins. Each
+# captured file is compared between the commit the cell runs and the base, at its place in the package's source
+# folder: changed, added or removed on the base since is a conflict the pull request would have. Said here, before the
+# branch is made, so nothing is made or pushed; --allow-conflict goes on and the pull request says which files. A file
+# the base already holds with the capture's own bytes is none (the same change, merged before; this cell not yet on
+# that release). customization.json (owns, the hotfolder rules) is not compared: git reports it in the pull request.
+: > "$W/conflicts"
+TIP="refs/remotes/origin/$BASE"
+if [ "$(git rev-parse "$TIP^{commit}")" != "$REV" ]; then
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if [ "$SRCDIR" = . ]; then q=$p; else q="$SRCDIR/$p"; fi
+    git diff --quiet "$REV" "$TIP" -- ":(top,literal)$q" && continue
+    git cat-file -e "$TIP:$q" 2>/dev/null && git cat-file blob "$TIP:$q" | cmp -s - "$W/files/$p" && continue
+    printf '%s\n' "$p" >> "$W/conflicts"
+  done < <(jq -r '.files[]?.path' "$C")
+fi
+if [ -s "$W/conflicts" ]; then
+  n=$(wc -l < "$W/conflicts" | tr -d ' '); what="$n files"; [ "$n" != 1 ] || what="1 file"
+  if [ "$ALLOW" = 1 ]; then
+    { echo "note: $BASE changed $what of this capture since the commit $cell runs ($REV); the pull request will conflict there (--allow-conflict):"
+      sed 's/^/  /' "$W/conflicts"; } >&2
+  else
+    { echo "refused: $BASE changed $what of this capture since the commit $cell runs ($REV):"
+      sed 's/^/  /' "$W/conflicts"
+      echo "The first pull request merged wins, so this one would conflict there. Nothing was made. Run again with --allow-conflict to make the pull request anyway and resolve the conflict in it."; } >&2
+    exit 1
+  fi
+fi
 ORIG=$(git symbolic-ref -q --short HEAD || git rev-parse HEAD)
 git checkout -q -b "$BR" "$REV" || fail "could not create $BR from $REV"
 UNDO=1
@@ -315,12 +382,17 @@ if git diff --cached --quiet; then
   echo "nothing differs from $REV: the package already holds these changes (pulled back before, the cell not yet on that release)"; exit 0
 fi
 TITLE="Live changes from $cell ($stage), captured $at"
-BODY=$(jq -r --arg rev "$REV" --arg pkg "$PKG" --rawfile owns "$W/new-owns" --rawfile ingest "$W/ingest" '
+BODY=$(jq -r --arg rev "$REV" --arg pkg "$PKG" --arg base "$BASE" --arg left "$LEFT_OUT" --rawfile owns "$W/new-owns" --rawfile ingest "$W/ingest" --rawfile conflicts "$W/conflicts" '
   "Pulled back from a capture of \(.cell) (\(.stage)), taken \(.capturedAt), on top of \($rev), the commit of \($pkg) the cell ran.\n\n"
   + ([.files[]? | "- \(.change) `\(.path)`"] + (if $ingest == "yes" then ["- the hotfolder rules (settings.ingest)"] else [] end) | join("\n"))
   + (if ($owns | length) > 0 then
       "\n\nAdded to `owns`: " + ([$owns | split("\n")[] | select(length > 0) | "`\(.)`"] | join(", "))
       + ". Delivery replaces each of these folders on every cell the package reaches: a file there that the package does not hold is removed, live edits made on a test or prod cell included."
+    else "" end)
+  + (if $left != "" then "\n\nThe capture \($left), marked to stay the cell\u0027s own: not part of this pull request." else "" end)
+  + (if ($conflicts | length) > 0 then
+      "\n\nChanged on `\($base)` too since that commit, so this pull request conflicts there until it is resolved: "
+      + ([$conflicts | split("\n")[] | select(length > 0) | "`\(.)`"] | join(", ")) + "."
     else "" end)
   + "\n\nAfter the merge and the next delivery, the cell owns these paths through the package and reads in sync again."' "$C")
 git commit -q -m "$TITLE" -m "$BODY" || fail "could not commit"

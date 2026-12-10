@@ -131,11 +131,50 @@ URL_PASSWORD = re.compile(rb'(?i)[?&;](pass(?:word|wd)?|pwd)=([^&;\s"\'<>]+)')
 # A name that says where a credential is or how it behaves, not what it is: censhare.vault.token.path, secretFile.
 CRED_ABOUT = re.compile(rb'(?i)(?:path|file|dir|url|uri|type|length|size|policy|enabled|mode|name|timeout|expiry)$')
 
-# Code (#1670 review): in a JavaScript or TypeScript file, what follows `name =` unquoted is an expression, never a
-# credential: a regex literal, an array, an object, an identifier or a member of one, a call or a `new`. A credential
-# written into code is quoted, and the quoted forms above still find it. The kit ships compiled lib/*.js.
+# Code (#1670 review, #1752): in a JavaScript or TypeScript file, what follows `name =` or `name:` unquoted is an
+# expression, never a credential by itself: a regex literal, an array, an object, an identifier, a call or a `new`. A
+# credential written into code is a quoted literal, and the quoted forms above find it only when the quote comes right
+# after the `=`. So in code CODE_ASSIGN replaces the unquoted form. It reads the expression's first word (up to the
+# first blank, as the unquoted form does), behind a declaration and a type too (`const`, `let`, `export const`, a class
+# member, `: string =`), and judges each quoted literal that starts in it on its own: `apiKey = ["sk-live-..."]`,
+# `const password = Buffer.from("...")`. Not a credential: what CRED_NOT names, the name of an environment variable
+# (UPPER_SNAKE), the credential's own name (`config.get('apiKey')`), a path and an encoding.
+# Without such a literal the unquoted rule is as before on a bare assignment, and a declaration is not a finding
+# (`const maxTokens = 4096`). Not seen: a literal after a blank (`f(a, "...")`, `x || "..."`) or on the next line;
+# reading every literal of the line reports ordinary code many times over. The kit ships compiled lib/*.js.
 CODE_FILE = re.compile(r'(?i)\.(?:js|mjs|cjs|ts|tsx|jsx)$')
 CODE_VALUE = re.compile(rb'^(?:/.*/[a-z]*|[\[{(].*|new\s.*|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(.*)?)[;,]?$')
+CODE_ASSIGN = re.compile(rb'^[ \t]*((?:(?:export|declare|static|readonly|public|private|protected|const|let|var)[ \t]+)*)('
+                         + CRED_NAME + rb')[ \t]*(?:(:[ \t]*[\w$.<>\[\]|&][\w$.<>\[\]|& \t]*?)=(?!=)|[=:])[ \t]*([^\s#<>][^\n]*)',
+                         re.I | re.M)
+# A quoted literal ("..", '..', `..`: one group each), or a comment to the end of the line (no group).
+CODE_LITERAL = re.compile(rb'"((?:[^"\\\n]|\\.)*)"|\'((?:[^\'\\\n]|\\.)*)\'|`((?:[^`\\\n]|\\.)*)`|//[^\n]*')
+CODE_ENV_NAME = re.compile(rb'^[A-Z]+(?:_[A-Z0-9]+)*$')
+CODE_PATH = re.compile(rb'^(?:\.{0,2}|~)/[\w.\-/]*$')
+CODE_ENCODING = re.compile(rb'(?i)^(?:utf-?8|utf-?16(?:le)?|ucs-?2|latin1|ascii|binary|hex|base64(?:url)?)$')
+
+def code_credentials(data):
+    """The names a JavaScript or TypeScript file assigns a credential-like literal to (CODE_ASSIGN above)."""
+    def plain(b):
+        return re.sub(rb'[^a-z0-9]', b'', b.lower())
+    names = set()
+    for m in CODE_ASSIGN.finditer(data):
+        declared, name, typed, rest = m.groups()
+        # A regex literal or a comment; and a quote right after the `=` is the quoted forms' to judge, which do not read
+        # past a type.
+        if CRED_ABOUT.search(name) or rest.startswith(b'/') or (rest[:1] in (b'"', b"'") and not typed):
+            continue
+        word = rest.split()[0]
+        literals = [x.group(x.lastindex) for x in CODE_LITERAL.finditer(rest) if x.lastindex and x.start() < len(word)]
+        if literals:
+            own = (plain(name), plain(name.rsplit(b'.', 1)[-1]))
+            found = any(not (CRED_NOT.match(v) or CODE_ENV_NAME.match(v) or CODE_PATH.match(v) or CODE_ENCODING.match(v)
+                             or plain(v) in own) for v in literals)
+        else:
+            found = not declared and not CODE_VALUE.match(word) and not CRED_NOT.match(word.strip(b"'").strip())
+        if found:
+            names.add(name.decode('utf-8', 'replace'))
+    return names
 
 def snapshot_credentials(data, path=''):
     """--credentials: what in a file's bytes looks like a credential, the broader rules above, as readable strings.
@@ -146,11 +185,13 @@ def snapshot_credentials(data, path=''):
     for m in URL_PASSWORD.finditer(data):
         if not CRED_NOT.match(m.group(2)):
             names.add(m.group(1).decode('utf-8', 'replace') + ' in a URL')
+    if code:
+        names |= code_credentials(data)
     for i, form in enumerate(CRED_FORMS):
+        if code and i == 2:
+            continue
         for m in form.finditer(data):
             name, value = (m.group(2), m.group(1)) if i == 5 else (m.group(1), m.group(2))
-            if code and i == 2 and CODE_VALUE.match(value.strip()):
-                continue
             if not CRED_NOT.match(value.strip().strip(b"'").strip()) and not CRED_ABOUT.search(name):
                 names.add(name.decode('utf-8', 'replace'))
     hits += [f'a credential-like value ({n})' for n in sorted(names)]

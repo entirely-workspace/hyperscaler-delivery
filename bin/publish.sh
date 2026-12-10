@@ -185,7 +185,11 @@ from_store() {
   [[ "${STORE_VENDOR:-}" =~ $NAME_RE ]] || fail "STORE_VENDOR must name the package's vendor"
   [ -n "${PACKAGES_BUCKET:-}" ] || fail "PACKAGES_BUCKET is required with FROM_STORE"
   [ -z "$(ls -A)" ] || fail "FROM_STORE needs an empty folder, not $(pwd)"
-  local at="$STORE_VENDOR/packages/${FROM_STORE#sha256:}" m=".store-manifest.json" n=0 path sum
+  # The manifest outside the folder the files are copied into: a package's own file of that name cannot replace it.
+  local at="$STORE_VENDOR/packages/${FROM_STORE#sha256:}" m n=0 path sum err
+  # Removed when the run ends, a failed one too (review of #1952); the EXIT trap set later finds it gone. A template, so
+  # TMPDIR is honoured on macOS as on Linux.
+  STORE_MANIFEST=$(mktemp "${TMPDIR:-/tmp}/store-manifest.XXXXXX"); trap 'rm -f "$STORE_MANIFEST"' EXIT; m=$STORE_MANIFEST
   aws s3api get-object --bucket "$PACKAGES_BUCKET" --key "$at/manifest.json" "$m" >/dev/null 2>&1 \
     || fail "$FROM_STORE is not in the store for $STORE_VENDOR"
   [ "$(jq -r .digest "$m")" = "$FROM_STORE" ] || fail "the manifest at $at names another digest"
@@ -197,10 +201,15 @@ from_store() {
     || fail "$FROM_STORE is a $stored_type package, and this activation takes ${PACKAGE_TYPE:-censhare-custom} packages: activate it with its own type's activation"
   STORE_COMMIT=$(jq -r '.commit // empty' "$m")
   [[ "$STORE_COMMIT" =~ $COMMIT_RE ]] || fail "the stored manifest has no full commit"
+  # Every file in one copy (#1951): one get-object per file starts the AWS CLI once per file, and took 17 minutes of a
+  # 20 minute activation for 1533 files. Each file is checked against the manifest and the digest recomputed, as before.
+  # New: the copy brings every object under files/, so one the manifest does not name is refused below; the per-file
+  # reads used to leave it behind.
+  err=$(aws s3 cp "s3://$PACKAGES_BUCKET/$at/files/" . --recursive --only-show-errors 2>&1 >/dev/null) \
+    || { printf '%s\n' "$err" >&2; fail "could not fetch $FROM_STORE from the store: $(printf '%s' "$err" | head -n 1)"; }
   while IFS=$'\t' read -r sum path; do
     case "/$path/" in */../*|*/./*|//*) fail "the stored manifest names a path outside the package: '$path'" ;; esac
-    mkdir -p "$(dirname "$path")"
-    aws s3api get-object --bucket "$PACKAGES_BUCKET" --key "$at/files/$path" "$path" >/dev/null 2>&1 || fail "stored file $path is missing"
+    [ -f "$path" ] || fail "stored file $path is missing"
     [ "$(sha256 "$path" | cut -d' ' -f1)" = "$sum" ] || fail "stored file $path does not match its manifest"
     n=$((n + 1))
   done < <(jq -r '.files[] | "\(.sha256)\t\(.path)"' "$m")
@@ -789,20 +798,60 @@ TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 [ "$MODE" = run ] && [ "$TYPE" = censhare-custom ] && cell_fields_check
 
 # upload: the <key>\0<file>\0 pairs on stdin, $PARALLEL at a time, each only if the key is not there yet (If-None-Match:
-# *; see __put above). Returns once every upload has ended, and fails if any did. The action's upload.py does it in one
-# process where the credentials are in the environment; one AWS CLI process per file works everywhere.
+# *; see __put above). Returns once every upload has ended, and fails if any did. upload.py does it in one process
+# (#2071): one AWS CLI process per file took 9 to 13 minutes for 1,594 files, most of it starting the CLI. It is next to
+# this script in the kit, in the activation's asset and in the action (UPLOAD_PY names another; empty: never). It signs
+# with credentials in the environment: the job's own (GitHub's configure-aws-credentials), else exported from the AWS
+# CLI, for the cell's profile (an activation) or the default chain (a CodeBuild role, GitLab's web identity), only into
+# its own process. Up front the AWS CLI per file instead: without python3, behind a proxy or a CA bundle (the
+# environment's or the profile's), with no region or no credentials to export (an AWS CLI before 2.9 has no
+# export-credentials). And again with it when upload.py fails (#2071 review): what the CLI handles and upload.py does
+# not (a region redirect, a profile's endpoint_url, exported credentials that expire during a long upload: they are
+# fixed for its process). Every put is still If-None-Match: *, so what upload.py stored is kept. One line says which
+# path each upload took.
+UPLOAD_PY=${UPLOAD_PY-$(dirname "$SELF")/upload.py}
 upload() {
-  if [ -n "${UPLOAD_PY:-}" ] && command -v python3 >/dev/null && [ -n "${AWS_ACCESS_KEY_ID:-}" ] \
-     && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ] && [ -n "${AWS_REGION:-${AWS_DEFAULT_REGION:-}}" ] && [ -z "${AWS_CA_BUNDLE:-}" ] \
-     && [ -z "${CELL_PROFILE:-}" ] && [ -z "${HTTPS_PROXY:-}${https_proxy:-}${ALL_PROXY:-}${all_proxy:-}" ]; then
-    BUCKET="$BUCKET" PARALLEL="$PARALLEL" python3 "$UPLOAD_PY"
+  local in n files=files why="" c="" region=${AWS_REGION:-${AWS_DEFAULT_REGION:-}} k1="" k2="" k3=""
+  in=$(mktemp "$TMP/upload.XXXXXX") && cat > "$in" || return 1
+  n=$(( $(tr -cd '\0' < "$in" | wc -c) / 2 )); [ "$n" = 1 ] && files="file"
+  if [ -z "$UPLOAD_PY" ]; then why="UPLOAD_PY is empty"
+  elif [ ! -f "$UPLOAD_PY" ]; then why="no $UPLOAD_PY"
+  elif ! command -v python3 >/dev/null; then why="no python3"
+  elif [ -n "${HTTPS_PROXY:-}${https_proxy:-}${ALL_PROXY:-}${all_proxy:-}" ]; then why="a proxy is set"
+  elif [ -n "${AWS_CA_BUNDLE:-}" ] \
+       || [ -n "$(aws ${CELL_PROFILE:+--profile "$CELL_PROFILE"} configure get ca_bundle </dev/null 2>/dev/null)" ]; then
+    why="a CA bundle is set"
   else
-    BUCKET="$BUCKET" CELL_PROFILE="${CELL_PROFILE:-}" xargs -0 -n 2 -P "$PARALLEL" bash "$SELF" __put
+    if [ -n "${CELL_PROFILE:-}" ]; then
+      # The cell's profile names its region (the activation sets it); never the job's own keys, which reach the store.
+      region=$(aws --profile "$CELL_PROFILE" configure get region </dev/null 2>/dev/null) || region=""
+      c=$(aws --profile "$CELL_PROFILE" configure export-credentials --format process </dev/null 2>/dev/null) || c=""
+    elif [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
+      k1=$AWS_ACCESS_KEY_ID; k2=${AWS_SECRET_ACCESS_KEY:-}; k3=${AWS_SESSION_TOKEN:-}
+    else
+      [ -n "$region" ] || region=$(aws configure get region </dev/null 2>/dev/null) || region=""
+      c=$(aws configure export-credentials --format process </dev/null 2>/dev/null) || c=""
+    fi
+    # Key id, secret and session token, one per line; through a pipe, not a here-string, which bash may write to a
+    # temporary file. read, not mapfile: macOS's bash 3.2 has none.
+    [ -n "$c" ] && { IFS= read -r k1; IFS= read -r k2; IFS= read -r k3; } \
+      < <(printf '%s' "$c" | jq -r '.AccessKeyId // "", .SecretAccessKey // "", .SessionToken // ""' 2>/dev/null)
+    if [ -z "$region" ]; then why="no region"
+    elif [ -z "$k1" ] || [ -z "$k2" ]; then why="no credentials to export"
+    else
+      echo "uploading $n $files with upload.py"
+      BUCKET="$BUCKET" PARALLEL="$PARALLEL" AWS_ACCESS_KEY_ID="$k1" AWS_SECRET_ACCESS_KEY="$k2" \
+        AWS_SESSION_TOKEN="$k3" AWS_REGION="$region" python3 -I "$UPLOAD_PY" < "$in" && return 0
+      why="upload.py did not upload every file, so again"
+    fi
   fi
+  echo "uploading $n $files with the AWS CLI per file: $why"
+  BUCKET="$BUCKET" CELL_PROFILE="${CELL_PROFILE:-}" xargs -0 -n 2 -P "$PARALLEL" bash "$SELF" __put < "$in"
 }
 
 # store_package (publish.sh store): the files, then the manifest, which is what says the package is complete, then the
-# commit's pointer. Written once: a second run finds them there (412) and changes nothing.
+# commit's pointer. Written once: a second run finds the manifest, sends no file and writes only a missing pointer
+# (#2071).
 # push_images (store, functions, #674): each image the CI built, pushed into the vendor's repository in censhare's ECR
 # (<customer>/<vendor>-functions, in the account the publisher role is in), and the package staged:
 # functions/functions.json as committed, and functions/images.json with each image's repository and digest. The digest
@@ -940,12 +989,17 @@ store_package() {
       case "$err" in *NoSuchKey*|*"(404)"*|*"Not Found"*) ;; *) fail "the commit's pointer could not be read: $err" ;; esac
     fi
   fi
-  local at="$VENDOR/packages/${DIGEST#sha256:}"
-  for f in "${FILES[@]}"; do printf '%s\0%s\0' "$at/files/$f" "$f"; done | ( BUCKET=$PACKAGES_BUCKET CELL_PROFILE= upload ) \
-    || fail "the package could not be stored"
-  sha256 "${FILES[@]}" | jq -R -s --arg c "$ID" --arg d "$DIGEST" --arg v "$VENDOR" --arg p "$PACKAGE" --arg t "$TYPE" \
-    '{vendor: $v, package: $p, type: $t, commit: $c, digest: $d,
-      files: [split("\n")[] | select(length > 0) | capture("^(?<sha256>[0-9a-f]{64})  (?<path>.*)$")]}' > "$TMP/manifest.json"
+  local at="$VENDOR/packages/${DIGEST#sha256:}" stored=""
+  # Stored already (#2071): the manifest is written after every file and the record of who stored it, so a manifest at
+  # the digest's place is a complete package; a re-run, or a "Deliver to censhare" run of the commit a merge stored,
+  # sends none of it again (12 minutes for 1,594 files, each answered "already there"). Only the pointer below may still
+  # be missing. A manifest that cannot be read (not there, a 403 without a listing right, a throttle) stores as before.
+  if aws s3api get-object --bucket "$PACKAGES_BUCKET" --key "$at/manifest.json" "$TMP/stored-manifest.json" >/dev/null 2>&1; then
+    [ "$(jq -r '.digest // empty' "$TMP/stored-manifest.json" 2>/dev/null)" = "$DIGEST" ] \
+      || fail "the manifest at $at names another digest: nothing stored"
+    stored=yes
+    echo "$VENDOR/$PACKAGE @ $ID is stored already as $DIGEST: no file sent again"
+  fi
   # The type in the pointer too: the customer API lists a vendor's customization versions from the pointers alone (#762).
   # A functions pointer names the last commit that changed them too (#1477): what the commit's workflows wait for on test.
   if [ "$TYPE" = functions ]; then
@@ -953,10 +1007,13 @@ store_package() {
   else
     jq -n --arg d "$DIGEST" --arg t "$TYPE" '{digest: $d, type: $t}' > "$TMP/version.json"
   fi
-  # Who stored it, before the manifest: a revoked delegation's packages reach no cell (decision 0023). The role this runs
-  # as; the store lets a publisher role write only its own name, and only records dated no later than the manifest count.
-  # Not recorded (not a role, or a store that does not allow it yet): the package's publisher is unknown, which is refused
-  # once any delegation of the vendor is revoked, so leaving it out gains nothing.
+  # Who stored it, before the manifest: a revoked delegation's packages reach no cell (decision 0023). The role this
+  # runs as; the store lets a publisher role write only its own name, and only records dated no later than the
+  # manifest count. Not recorded (not a role, or a store that does not allow it yet): the package's publisher is
+  # unknown, which is refused once any delegation of the vendor is revoked, so leaving it out gains nothing. Written
+  # for a package stored already too, as before #2071 (review): a functions commit reuses only a package its own role
+  # stored (#1546), so another pipeline storing the same digest adds its record (dated after the manifest, so decision
+  # 0023 does not count it).
   local me publisher=""
   me=$(aws sts get-caller-identity --query Arn --output text 2>/dev/null) || me=""
   case "$me" in arn:aws*:sts::*:assumed-role/*/*) publisher=${me#*:assumed-role/}; publisher=${publisher%%/*} ;; esac
@@ -967,8 +1024,15 @@ store_package() {
   else
     echo "${W}not running as a role: who stored the package is not recorded" >&2
   fi
-  BUCKET=$PACKAGES_BUCKET CELL_PROFILE= bash "$SELF" __put "$at/manifest.json" "$TMP/manifest.json" \
-    || fail "the package's manifest could not be stored"
+  if [ -z "$stored" ]; then
+    for f in "${FILES[@]}"; do printf '%s\0%s\0' "$at/files/$f" "$f"; done | ( BUCKET=$PACKAGES_BUCKET CELL_PROFILE= upload ) \
+      || fail "the package could not be stored"
+    sha256 "${FILES[@]}" | jq -R -s --arg c "$ID" --arg d "$DIGEST" --arg v "$VENDOR" --arg p "$PACKAGE" --arg t "$TYPE" \
+      '{vendor: $v, package: $p, type: $t, commit: $c, digest: $d,
+        files: [split("\n")[] | select(length > 0) | capture("^(?<sha256>[0-9a-f]{64})  (?<path>.*)$")]}' > "$TMP/manifest.json"
+    BUCKET=$PACKAGES_BUCKET CELL_PROFILE= bash "$SELF" __put "$at/manifest.json" "$TMP/manifest.json" \
+      || fail "the package's manifest could not be stored"
+  fi
   # A delivery to the extra dev cells (#1189, STORE_POINTER=no) stores the package but no pointer: the pointers are
   # the versions every cell lists for promotion, and nothing is promoted from an extra dev cell. Its role may not write
   # them either. The same commit pushed to the main branch later writes it then.

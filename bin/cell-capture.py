@@ -406,6 +406,15 @@ def changed_again(live, latest):
     return sorted(p for p in now if now[p] and then.get(p) and now[p] != then[p])
 
 
+def left_out(latest):
+    """' (left out N environment-specific paths)' for a capture that left some out (format 2, #2031; the cell's function
+    lists them as latest.environmentSpecific), else ''. pull-back.sh says the same from capture.json for a capture it
+    takes; this is for the one nothing is taken of."""
+    marks = latest.get('environmentSpecific')
+    n = len(marks) if isinstance(marks, list) else 0
+    return f' (left out {n} environment-specific path{"" if n == 1 else "s"})' if n else ''
+
+
 def when(x):
     """An ISO time as an aware datetime, or None."""
     try:
@@ -528,7 +537,8 @@ def take(cfg, bearer, a):
             raise Refused(f'the newest capture ({latest.get("capturedAt")}) no longer says what differs: {why}. Run again '
                           f'with --capture to capture the cell first')
     if latest.get('inSync'):
-        print(f'the newest capture of {answer.get("cell", "the cell")} is in sync: nothing to pull back', file=sys.stderr)
+        print(f'the newest capture of {answer.get("cell", "the cell")} is in sync: nothing to pull back{left_out(latest)}',
+              file=sys.stderr)
         return 3
     at = str(latest.get('at', ''))
     if not re.fullmatch(r'\d{8}T\d{9}Z', at):
