@@ -155,7 +155,14 @@ Until then, mirror the repository to gitlab.com or GitHub, or use CodeCommit.
   works too, but then every push's workflows wait for that push's functions.
 - **When it takes effect.** By default, the cell takes the package at its next restart (`next-boot`). `now` restarts
   the customer's server straight away, so it needs a reason, which is kept in the cell's record. Warn the people
-  working on that cell before you use it, also on dev and test. Workflows go live as soon as the cell has deployed
+  working on that cell before you use it, also on dev and test. A package whose `customization.json` says
+  `"activation": "refresh"` needs neither: the cell installs it while the server runs, within a minute, and the
+  Solution Console's **Deployments** tab shows it as **Installed live, waiting for Activate**. An admin clicks
+  **Activate**, which refreshes Censhare's configuration, as in the Admin Client: no restart. It still waits for the
+  next boot when its `settings` or its values for a service changed, when it touches masterdata (#2388), when the
+  version installed now has jars, `.ts` or `.scss`, on its first install, when a package is withdrawn in the same
+  delivery, and on a cell with remote servers. The delivery's run says which it expects; the server's log says why. The kit's examples declare `refresh`; declare
+  `boot` when the package carries jars, `.ts`, `.scss` or masterdata. Workflows go live as soon as the cell has deployed
   them, with no restart: `activate` does not apply to them. They are delivered to dev and test; prod comes later.
 - **Only the tip of the branch is delivered.** A re-run of an older push, or a run that a newer push overtook, ends
   green and delivers nothing. The newer push is on its way.

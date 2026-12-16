@@ -3,7 +3,7 @@
 Copy this folder into a new project of yours on gitlab.com. It holds your Censhare customization package and delivers
 it, from GitLab CI, to the Censhare HyperScaler cells of the customer you work for. Censhare never gets a copy of your
 repository, only the package each push delivers. From the `gitlab/example/` folder of the Censhare partner kit
-v2026.12.16-7aea5cab.
+v2026.12.16-285f4610.
 
 ```
 customization.json                        what the package is, and the folders it owns
@@ -18,8 +18,9 @@ GitLab self-managed is not supported yet: mirror the project to gitlab.com or Gi
 - In `customization.json`, set `vendor` to the vendor id Censhare gave you and `package` to your package's name.
 - Rename `censhare-Custom/censhare-Server/app/modules/your-vendor/` to your vendor id and put your files there.
 - List every folder your package owns in `owns`. Files outside them are never delivered.
-- Set `touchesMasterdata` to `true` if you deliver masterdata. Set `activation` to `refresh` only if nothing needs a
-  restart (no jars, `.ts` or `.scss`).
+- Set `touchesMasterdata` to `true` if you deliver masterdata. `activation` is `refresh`: a delivery goes live
+  without a restart once an admin clicks Activate. Set it to `boot` if the package has jars, `.ts`, `.scss` or
+  masterdata.
 
 The fields are in `REFERENCE.md` of the kit.
 
@@ -73,7 +74,7 @@ The reason is in the job's log, not in the cell's Logs page:
 Check the package on your own machine before you push, with no AWS (only python3):
 
 ```sh
-git clone --depth 1 --branch v2026.12.16-7aea5cab https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
+git clone --depth 1 --branch v2026.12.16-285f4610 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
 bash /tmp/censhare-kit/bin/validate.sh .
 ```
 

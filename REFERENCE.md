@@ -29,7 +29,7 @@ The package: who it is, where its files are, and the folders it owns.
 | `excludes` | Paths inside an owned folder that are not delivered. |
 | `censhareVersion` | The Censhare versions the package runs on, such as `>=2026.2`. |
 | `hyperscalerContract` | The delivery contract, `1`. |
-| `activation` | `boot` (at the next restart) or `refresh` (no restart). `refresh` is refused if the package has jars, `.ts` or `.scss`. |
+| `activation` | `boot` (at the next restart) or `refresh`: the cell installs it live and an admin clicks **Activate** on the Deployments tab, no restart (see the guide, "When it takes effect", for when it still waits for a boot). `refresh` is refused if the package has jars, `.ts` or `.scss`. |
 | `touchesMasterdata` | `true` if the package carries masterdata: masterdata can't be rolled back by files, so it must be declared. |
 | `arch` | `any`, or `arm64` if it has native code: the cells run linux/arm64. |
 | `requiresServices` | Censhare services the package needs. |

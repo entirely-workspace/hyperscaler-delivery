@@ -5,7 +5,7 @@
   "owns": ["app/modules/your-vendor"],
   "censhareVersion": ">=2026.2",
   "hyperscalerContract": 1,
-  "activation": "boot",
+  "activation": "refresh",
   "touchesMasterdata": false,
   "arch": "any"
 }
