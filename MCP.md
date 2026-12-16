@@ -11,7 +11,8 @@ customer's library. This page is for a partner who builds or connects an agent f
   cannot be made to show someone an asset they could not open themselves.
 - **An asset the person may not see is the same as one that does not exist.** `get_asset` answers `found: false` for
   both. Search results are checked against the person's permissions before the agent sees them.
-- **Nothing is changed.** All tools are read only. Writing is not offered, and nothing in this page promises it.
+- **Nothing is changed.** All tools on this page are read only. The automation tools hand back files and deploy
+  nothing.
 - **Questions are not logged.** A call logs which tool ran, never the arguments.
 
 ## The tools
@@ -44,6 +45,40 @@ Notes for an agent's author:
 - Images are capped at 3 MB. `thumbnail` is about 250 pixels, enough to recognise a picture. Ask for `preview` only to
   judge detail.
 - Errors come back as results flagged as errors, not as protocol failures, so an agent can read the reason.
+
+## Writing an automation with the agent
+
+On a cell that takes automation deliveries, the agent can help a person write a function or a workflow for **that
+cell**: they describe it in plain words, and the agent gets files that already pass the cell's checks. The agent hands the
+files back. The person puts them in the automations repository (`automations/` of the kit) and pushes, and the
+pipeline delivers them as usual. These tools never write to a repository, never run a function and never deploy:
+nothing reaches the cell until the person delivers it.
+
+With a tool or connector of your own that can write to your repository (for example Claude Code with `git` and `gh`, or
+with `git` and your AWS credentials for CodeCommit), the agent can put the files on a branch and open a pull request
+there, as you and with your rights. The cell's server never does: it doesn't know your repository (decision 0020). Your
+pipeline checks the pull request and delivers after the merge; `get_delivery_status` with the merge commit shows the
+cell's answer.
+
+| Tool | Use it to | Inputs |
+|---|---|---|
+| `describe_cell_automation` | Read what the cell allows: trigger types, Censhare's events and the members a filter may name, a workflow's task types, the limits. Also the functions and workflows the cell runs, and the commit each was delivered from | none |
+| `scaffold_function` | Start a function: its `functions/functions.json` entry and `functions/<name>/` with the kit's `Dockerfile`, a Python handler and its test. Checked before it comes back | `name`, `description`, `triggers`, `vendor`, `package`, the repository's current `functionsJson` |
+| `scaffold_workflow` | Start a one-step workflow that calls a function: its `workflows/workflows.json` entry and `workflows/<name>.asl.json`. Checked before it comes back | `name`, `function`, `trigger`, `vendor`, `package`, the current `workflowsJson` and `functionsJson` |
+| `validate_automation` | Run delivery's checks of the files, with this cell's rules: the same code as the cell's deployers, at the cell's release. Delivery also checks what is live then (a function a running workflow calls, the secrets a flow names), so a delivery can still be refused | `files`: path → content |
+| `get_delivery_status` | See what the cell answered to a pushed commit: activated, refused with the reason, or still in progress, and whether the cell runs it now | `commit` |
+
+- `validate_automation` checks `functions/functions.json`, `workflows/workflows.json` and the definitions it names. The
+  images are built by the kit in your pipeline, and their contents aren't checked here.
+- A workflow that starts on a Censhare event and calls a function triggered by the same event runs that function
+  twice for each event. The check says so in its notes: keep the trigger on one of them.
+- Send `functionsJson` and `workflowsJson` from your repository so the scaffold adds to them. Without them, it starts from
+  the kit's files and checks a workflow against the functions the cell runs now.
+- Any person signed in to the cell's MCP server can scaffold and validate. `describe_cell_automation` and
+  `get_delivery_status` show what the cell has delivered and runs, so they are for members of the Solution Console's
+  groups only, who see the same in its Workflows and Deployments tabs; others don't get them listed. On a customer
+  cell, as in the Solution Console, that also takes single sign-on: a password account in those groups doesn't get
+  them. None of the tools reads a package's files.
 
 ## Connecting a client
 

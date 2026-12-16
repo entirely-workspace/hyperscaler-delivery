@@ -103,7 +103,9 @@ Until then, mirror the repository to gitlab.com or GitHub, or use CodeCommit.
   To run it on Censhare's events or on a schedule, add an `event` or `schedule` trigger:
   `{ "type": "event", "detailTypes": ["asset.changed"], "filter": { "type": ["product."], "domain": ["root.marketing."] } }`
   runs it for each change of a product asset in that domain (the filter is applied before your function runs, so other
-  changes cost nothing), and `{ "type": "schedule", "cron": "0 2 * * ? *", "timezone": "Europe/Berlin" }` every night
+  changes cost nothing; a Cloud API asset update is a change too since #2238, written in place without a check-in, and
+  comes up to about a minute later: a Censhare server action that waits for a check-in does not run for it,
+  partner-kit/EVENTS.md), and `{ "type": "schedule", "cron": "0 2 * * ? *", "timezone": "Europe/Berlin" }` every night
   at 2 in Berlin. The detail types and filter members are Censhare's event catalogue's (docs/EVENTS.md); a value of
   `type` or `domain` ends with a dot, `{ "prefix": "root.marketing." }` takes a whole subtree. Your function gets the
   same HTTP event as on a route, with the event (or the schedule's message) as its body and a token of the cell's
@@ -188,6 +190,9 @@ What differs per stage is not in the package: a value it names (`parameters`, su
 stage's cell by the customer, in the Solution Console's Environment values tab, before the version is promoted there.
 A stage that lacks one refuses the version and keeps the one it runs.
 
+A whole file or module can differ per stage too: the customer marks it environment-specific on that cell, and it
+stays there ("Live changes from dev, test and prod", below).
+
 ## Hotfix
 A hotfix takes the same path: dev, then test, then the customer's approval for prod. Only the speed differs, with
 `now` and a reason where the cell allows it (it restarts the server, see above). Prod takes exactly the commit test
@@ -249,6 +254,40 @@ always goes into the default branch, by a pull request. `--package` picks the pa
 cell runs several, and one capture goes into one package; `--no-push` only commits. Censhare never writes to your git.
 Master data (`app/masterdata/`) is never pulled back: a package carries it only with `"touchesMasterdata": true`.
 
+### Live changes from dev, test and prod
+Each of the customer's cells can be changed live, and your repository has one line of releases. How the changes of
+three stages get there:
+
+1. **One way into git.** A live change reaches your git only through a pull-back pull request, one for each cell.
+   Nothing is merged between stages on its own.
+2. **Where each pull request goes.** From a dev cell, into the branch the cell follows; from a test or prod cell, into
+   the default branch (above). Each one starts from the commit that cell runs, so it holds that cell's changes alone.
+3. **What stays on the cell.** The customer can mark a live change **environment-specific** in the Local changes tab:
+   a module or command switched on in one stage only, or a module copied for one stage. A marked path is in no
+   capture, so it never reaches your git and your other cells don't get it. The pull-back says how many paths were
+   left out, in its output and in the pull request.
+4. **The same file changed on two stages: the first pull request merged wins.** Before it makes a branch, the
+   pull-back checks each captured file: has the branch the pull request goes into changed it since the commit the cell
+   runs?
+   - If so, it names the files and stops. Nothing is made or pushed.
+   - Run it again with `--allow-conflict` to make the pull request anyway. It names the files, and you resolve the
+     conflict there, as you would any other.
+   - Any commit on that branch counts, not only another stage's pull-back. A test or prod cell often runs an older
+     commit than the default branch, so ordinary work on the same file since then stops it too.
+   - A file that branch already holds with the same content is no conflict: the same change, merged before.
+   - `customization.json` is not checked: your git host reports a conflict there in the pull request.
+5. **Your package wins over a mark.** A version that owns a path the customer marked replaces it at the cell's next
+   boot. The Solution Console warns the customer before (Deployments names the path), the boot logs it, and the mark
+   then shows as Overridden. If a path should stay a cell's own, keep it out of `owns`.
+   - **A pull-back can put it there.** It adds the whole folder of each file it takes to `owns`. A marked file in the
+     same folder is then removed at the next delivery, on that cell and on every other stage's cell that marks one
+     there, though the pull request does not carry it.
+   - Before you merge, check the folders the pull request names (**Added to `owns`**) with the customer: the Local
+     changes tab of each cell lists what is marked there.
+
+Take a test or prod cell's live changes back before you promote over them: a promotion replaces the folders your
+package owns, live edits on that cell included.
+
 **Workflows and functions changed live** (a state machine saved in the AWS console or Workflow Studio, a function's
 memory or timeout changed in the Lambda console) are on the same tab's **Workflows** side. In your clone of the
 automations repository, the kit's `bin/pull-back-workflows.sh` takes them back:
@@ -291,6 +330,8 @@ Local changes' Workflows side lists them as **Not in git**. In your clone of the
 | Green, but "superseded" | A newer push is delivering | Nothing to do |
 | `runs several packages` (pull-back) | The cell runs more than one package | Name the one the changes belong in with `--package` |
 | `can be owned only as a file` (pull-back) | A live switch of the EventBridge publisher; a package can't own those files yet | Switch it on in your package's copy by hand, or on each cell in the Admin Client |
+| `of this capture since the commit` (pull-back) | The branch the pull request goes into changed the same file since the commit the cell runs: another stage's pull-back, or an ordinary commit | Run it again with `--allow-conflict` and resolve the conflict in the pull request |
+| `this pull-back reads format` (pull-back) | The cell writes a newer capture format than this kit version reads. Every capture is format 2 now, also from a cell that marks nothing | Clone the newest kit version and run it again |
 | `would carry other commits too` (pull-back) | The commit the cell runs isn't on the branch the pull request would go into | Name the branch the cell delivers from with `--into` |
 | `is master data` or `would own the whole of` (pull-back) | A live change to master data, or to a file directly in `app/masterdata` or `app/assets` | Add it to your package by hand |
 | `is in no path a package may own` or `which no package may own` (pull-back) | A live change to what stays the cell's (its configuration, services, the image's own files) | Nothing to pull back: ask Censhare if it must change |
@@ -303,7 +344,8 @@ Local changes' Workflows side lists them as **Not in git**. In your clone of the
 | `docker buildx is needed` | The job's Docker has no buildx plugin, which the kit builds the images with | Install the `docker-buildx` plugin in the job, or use the kit's pipelines, which have it |
 | `Lambda takes at most 10 GB` | The image is larger than Lambda takes | Make the image smaller |
 | `was pushed as an image index` | Your build pushed a list of images (buildx's default provenance), and Lambda runs a single image | Build with `docker buildx build --platform linux/arm64 --provenance=false` |
-| The cell refused the functions, naming critical findings in ECR's scan | ECR's scan found a critical vulnerability in the image | Update the base image or the package it names, and push again |
+| The cell refused the functions, naming critical findings in ECR's scan: each by its vulnerability, score, package, version, fixed version and file | ECR's scan found a critical vulnerability in the image; the refusal names at most 10, the highest scores first, then how many more | Update the package it names, or the base image if the file is the base's (a path under /var/lang or /var/runtime is in AWS's Lambda base image; for npm's own packages, remove npm: `RUN rm -rf /var/lang/lib/node_modules/npm`), and push again |
+| The same refusal gives the count only: the findings could not be read, or none were recorded for the image | The count is known, the findings aren't: they couldn't be read, or the image was scanned before Censhare recorded findings | Ask Censhare for the findings, with the image's digest from the message |
 | The cell refused the functions: ECR's scan of an image ended other than complete (such as UNSUPPORTED_IMAGE or FAILED) | ECR couldn't scan the image, for example one with no package list ECR knows, such as a `scratch` or distroless base | Build it on a base image ECR can scan, such as an AWS Lambda base image |
 | The activation failed: `has not ended; activate again in a few minutes` | ECR's scan of the image hadn't ended within 5 minutes, or never will for a base ECR can't scan | Activate again in a few minutes; if it keeps failing, build on an AWS Lambda base image |
 | The cell refuses functions.json: a function asks for the cell's describe model, and the cell has no AI model for its functions | The function has `"ai": "describe"`, and the cell was deployed before functions could use its model | Ask Censhare to roll the cell forward, or deliver the function without `"ai"` |

@@ -99,8 +99,11 @@ A filter maps a `detail` member to the values it may have, any one of them. A va
   assets and `temp.*` assets. This is the same rule the Media page and the search index use.
 - The child's side of a relation. A relation is published once, from the parent's side. Relation updates (placements and
   sorting write them often) are not published.
-- Updates that are not a check-in. The preview maker and the search index write these several times per upload, and
-  an automation should react to what a person or an integration did, which is a check-in.
+- Updates that are not a check-in, unless a person or an integration changed values in place. The preview maker and
+  the search index write these several times per upload, and an automation should react to what a person or an
+  integration did. That is a check-in, or a change of values in place: the web client's inline edit, and since #2238
+  a Cloud API asset update (`/api/assets/update`, `update-sync`) that adds no new file. Those come as `asset.changed`
+  for the version that was edited, at most once a minute per asset, up to about a minute after the save (#2236).
 - Censhare's internal custom events.
 
 **Custom events.** Raise your own from a workflow step: set the step's async event to `bus.<name>`, with `<name>` of
@@ -146,7 +149,7 @@ rules listen to each type.
 
 | What | Instead |
 |---|---|
-| A separate `asset.checked-in` | `asset.changed` is the check-in |
+| A separate `asset.checked-in` | `asset.changed` is the check-in, or a change of values in place (Cloud API updates since #2238) |
 | Which properties changed | A check-in carries no difference. Read the asset in a function |
 | The domain of a deleted asset | The asset is gone when the event is published. Keep your own index from `asset.created` |
 | Who made a relation change | Not known. Dedupe, or do not trigger on relations that your workflow writes |

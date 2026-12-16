@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "asset.changed",
-  "description": "A new version of an asset was checked in by a user, the REST API or a function (AssetEvent/checkin). Source censhare.server (docs/EVENTS.md).",
+  "description": "An asset changed: a new version was checked in by a user, the REST API or a function (AssetEvent/checkin), or a person changed values in place in the web client, without a new version (AssetEvent/values-changed: one event for a person's edits of the asset within one minute). Source censhare.server (docs/EVENTS.md).",
   "type": "object",
   "required": [
     "version",

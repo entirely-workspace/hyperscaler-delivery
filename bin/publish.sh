@@ -57,6 +57,7 @@
 #                   activation, #674 step 3), into the cell's incoming-functions/ for its functions deployer (step 5).
 #                   The images are build output; functions.json must be committed
 #   SCAN_WAIT_SECONDS  the functions activation's wait for an image's scan to be recorded (#1422), 300 by default
+#   FINDINGS_WAIT_SECONDS  its wait for the critical findings of the first image that has any (#1732), 60 by default
 #   RELEASE_WAIT_SECONDS  on test, how long in all a workflows activation waits for the functions of its release
 #                   (#1477, release_gate), 1800 by default; the customer stack sets it, and RELEASE_WAIT_MAX_SECONDS,
 #                   the most a start may ask for within the project's build timeout
@@ -597,7 +598,9 @@ fi
 # and reads no scan itself. A scan not recorded yet is waited for, at most SCAN_WAIT_SECONDS; then nothing is sent.
 image_scans() {
   local limit=${SCAN_WAIT_SECONDS:-300} poll=${SCAN_POLL_SECONDS:-10} scans='{}' name repo digest key waited rec got
-  [[ "$limit" =~ ^[0-9]{1,4}$ ]] && [[ "$poll" =~ ^[0-9]{1,3}$ ]] || fail "SCAN_WAIT_SECONDS and SCAN_POLL_SECONDS are seconds"
+  local findings_by="" now
+  [[ "$limit" =~ ^[0-9]{1,4}$ ]] && [[ "$poll" =~ ^[0-9]{1,3}$ ]] && [[ "${FINDINGS_WAIT_SECONDS:-60}" =~ ^[0-9]{1,4}$ ]] \
+    || fail "SCAN_WAIT_SECONDS, SCAN_POLL_SECONDS and FINDINGS_WAIT_SECONDS are seconds"
   [ -f functions/images.json ] || fail "the stored package has no functions/images.json"
   while IFS=$'\t' read -r name repo digest; do
     [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "functions/images.json: image $name has no digest"
@@ -617,10 +620,59 @@ image_scans() {
     rec=$(jq -ce 'select((.status | type) == "string" and (.critical | type) == "number") | {status, critical}' "$got" 2>/dev/null)
     rm -f "$got"
     [ -n "$rec" ] || fail "the scan record of image $name ($key) is not one the scan writer writes; nothing sent"
-    echo "scan of image $name: $(jq -r .status <<< "$rec"), $(jq -r .critical <<< "$rec") critical"
+    # Only enhanced scanning (Inspector, INITIAL_SCAN_COMPLETE) sends finding events: a basic scan's are never recorded.
+    # Each image's events come on their own: all of them share one wait, FINDINGS_WAIT_SECONDS from the first. The
+    # clock is read once per image, so the first always has the whole wait and a later one what is left of it (#2129).
+    if [ "$(jq -r .critical <<< "$rec")" -gt 0 ] && [ "$(jq -r .status <<< "$rec")" = INITIAL_SCAN_COMPLETE ]; then
+      now=$(date +%s)
+      [ -n "$findings_by" ] || findings_by=$((now + ${FINDINGS_WAIT_SECONDS:-60}))
+      rec=$(scan_findings "$rec" "$repo" "$digest" "$name" "$(( findings_by > now ? findings_by - now : 0 ))")
+    fi
+    echo "scan of image $name: $(jq -r .status <<< "$rec"), $(jq -r .critical <<< "$rec") critical$(jq -r 'if .findings then ", \(.findings | length) of them named" else "" end' <<< "$rec")"
     scans=$(jq -c --arg d "$digest" --argjson r "$rec" '. + {($d): $r}' <<< "$scans")
   done < <(jq -r 'to_entries[] | [.key, .value.repository, .value.digest] | @tsv' functions/images.json)
   REQUEST=$(jq -c --argjson s "$scans" '. + {scans: $s}' <<< "$REQUEST")
+}
+
+# scan_findings <record> <repository> <digest> <image> <wait> (#1732): the record with the image's critical findings,
+# which the scan writer records next to the scan from Inspector's finding events
+# (_scans/<repository>/<hex>/critical/<id>.json), so the cell's refusal names what to fix: the partner can't read the
+# scan in Censhare's account. Of at most 100 records (by id), the active ones (Inspector may close or suppress one later;
+# how many it did goes as findingsClosed), the 25 highest scores; the cell names the 10 highest. The wait counts records
+# of any status. A finding's event may come a little after the scan's: waited for at most
+# <wait> seconds. A listing or a finding that can't be read is left out with a warning and the record says so
+# (findingsUnread), never fails the activation: the count still refuses the image. Prints the record alone; everything
+# else goes to stderr.
+scan_findings() {
+  local rec=$1 prefix="_scans/$2/${3#sha256:}/critical/" name=$4 limit=$5 poll=${SCAN_POLL_SECONDS:-10}
+  local want keys out waited=0 k f got='[]' one unread=false closed
+  want=$(jq -r '[.critical, 100] | min' <<< "$rec")
+  while :; do
+    if ! out=$(aws s3api list-objects-v2 --bucket "$PACKAGES_BUCKET" --prefix "$prefix" --query 'Contents[].Key' --output text 2>&1); then
+      echo "${W}the findings of image $name ($3) could not be listed ($out): the cell names their count only" >&2
+      jq -c '. + {findingsUnread: true}' <<< "$rec"; return
+    fi
+    [ "$out" = None ] && out=""
+    keys=$(printf '%s\n' "$out" | tr '\t' '\n' | grep -E "^${prefix//\//\\/}[A-Za-z0-9-]{1,128}\.json$" | LC_ALL=C sort | head -n 100)
+    [ "$(grep -c . <<< "$keys")" -ge "$want" ] || [ "$waited" -ge "$limit" ] && break
+    [ "$waited" = 0 ] && echo "waiting for the critical findings of image $name, at most ${limit}s" >&2
+    sleep "$poll"; waited=$((waited + (poll > 0 ? poll : 1)))
+  done
+  f=$(mktemp)
+  while IFS= read -r k; do
+    [ -n "$k" ] || continue
+    if aws s3api get-object --bucket "$PACKAGES_BUCKET" --key "$k" "$f" >/dev/null 2>&1 \
+      && one=$(jq -ce 'select((.id | type) == "string") | {id, score, related, packages, status} | with_entries(select(.value != null))' "$f" 2>/dev/null); then
+      got=$(jq -c --argjson o "$one" '. + [$o]' <<< "$got")
+    else
+      echo "${W}the finding $k could not be read: the cell names the others and the count" >&2; unread=true
+    fi
+  done <<< "$keys"
+  rm -f "$f"
+  closed=$(jq '[.[] | select((.status // "ACTIVE") != "ACTIVE")] | length' <<< "$got")
+  got=$(jq -c '[.[] | select((.status // "ACTIVE") == "ACTIVE") | del(.status)] | sort_by(-(.score // -1), .id) | .[:25]' <<< "$got")
+  jq -c --argjson f "$got" --argjson u "$unread" --argjson c "$closed" '. + (if $f == [] then {} else {findings: $f} end)
+    + (if $u then {findingsUnread: true} else {} end) + (if $c > 0 then {findingsClosed: $c} else {} end)' <<< "$rec"
 }
 
 # stage_pins (#1559, #1560): REPLY is this stage's pinned workflows or functions (TYPE), {"<name>": <version>}: of each one's
