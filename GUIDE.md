@@ -95,7 +95,30 @@ Until then, mirror the repository to gitlab.com or GitHub, or use CodeCommit.
   alone need no `Functions=yes`: they may call functions delivered another way, by their names in a
   `functions.json` at the repository's root.
   A function workflows call needs no `triggers`: a workflow calls it directly (`lambda:invoke` on
-  `${function:<name>}`, docs/FUNCTIONS-CONTRACT.md §2). To let callers outside the workflows reach it too (Censhare,
+  `${function:<name>}`, docs/FUNCTIONS-CONTRACT.md §2). Such a call carries no token, so a function that calls Censhare
+  gets 401 there. Give that function an `http` trigger (below), and have the workflow call its route with the
+  workflows' login, which the function then gets as its caller's token and calls Censhare with:
+  ```json
+  "Import the orders": {
+    "Type": "Task",
+    "Resource": "arn:aws:states:::http:invoke",
+    "Parameters": {
+      "ApiEndpoint": "${censhare}/solution/functions/erp-import",
+      "Method": "POST",
+      "Authentication": { "ConnectionArn": "${censhare-login}" },
+      "RequestBody.$": "$"
+    },
+    "ResultSelector": { "result.$": "$.ResponseBody" },
+    "Retry": [{ "ErrorEquals": ["States.Http.StatusCode.429", "States.Http.StatusCode.502", "States.Http.StatusCode.503",
+      "States.Http.StatusCode.504"], "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2 }],
+    "End": true
+  }
+  ```
+  Only `POST`, at most 29 s a call, and no callback wait; any workflow of the cell may call any function's route, named
+  in the definition (a `States.Format` may fill in the query after `?`, never the route). The
+  function gets the HTTP event described next, with your `RequestBody` as its `body`. Keep the `Retry`: a function
+  busy at its `concurrency` answers 429, and the call is tried again a moment later instead of failing the run.
+  To let callers outside the workflows reach it too (Censhare,
   a person, another system), add `"triggers": [{ "type": "http", "path": "/solution/functions/<route>" }]`:
   it answers at `POST https://<cell>/solution/functions/<route>`, your cell's own address, to a person's or an
   automation's token, and gets
