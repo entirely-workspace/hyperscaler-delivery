@@ -182,10 +182,13 @@ Until then, mirror the repository to gitlab.com or GitHub, or use CodeCommit.
   `"activation": "refresh"` needs neither: the cell installs it while the server runs, within a minute, and the
   Solution Console's **Deployments** tab shows it as **Installed live, waiting for Activate**. An admin clicks
   **Activate**, which refreshes Censhare's configuration, as in the Admin Client: no restart. It still waits for the
-  next boot when its `settings` or its values for a service changed, when it touches masterdata (#2388), when the
-  version installed now has jars, `.ts` or `.scss`, on its first install, when a package is withdrawn in the same
-  delivery, and on a cell with remote servers. The delivery's run says which it expects; the server's log says why. The kit's examples declare `refresh`; declare
-  `boot` when the package carries jars, `.ts`, `.scss` or masterdata. Workflows go live as soon as the cell has deployed
+  next boot when its `settings` or its values for a service changed, when it carries masterdata and the cell is
+  not a dev cell, when the version installed now has jars, `.ts` or `.scss`, on its first install, when a package is
+  withdrawn in the same delivery, and on a cell with remote servers. The delivery's run says which it expects; the
+  server's log says why. Masterdata (`app/masterdata/`, `app/assets/`) goes live with Activate on dev cells: Activate
+  imports it into Censhare's database, and the Admin Client shows it after a reload of its master data tables. That
+  import cannot be undone by files, so test and production cells take it at the next boot only, in their window.
+  The kit's examples declare `refresh`; declare `boot` when the package carries jars, `.ts` or `.scss`. Workflows go live as soon as the cell has deployed
   them, with no restart: `activate` does not apply to them. They are delivered to dev and test; prod comes later.
 - **Only the tip of the branch is delivered.** A re-run of an older push, or a run that a newer push overtook, ends
   green and delivers nothing. The newer push is on its way.
@@ -352,6 +355,7 @@ Local changes' Workflows side lists them as **Not in git**. In your clone of the
 | `is not a cell of the sign-in it names` (pull-back) | The address isn't one the cell's sign-in knows: a mistyped or look-alike address | Use the address the Local changes tab copies |
 | `has no solution-console/cli.json` (pull-back) | The address is not a cell's Solution Console, or its console is older than `--cell` | Check the address the Local changes tab shows; until then, download the capture there and use `--from` |
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` | This repository, branch or role isn't the delegated one | Check that the branch is the delegated one and the role variable is that branch's role |
+| `no answer from this build` (build FAILED) | Your package was stored, but the cell gave no answer. On a first delivery to a stage, the cell is probably not set up to take your packages yet | Ask the customer to have Censhare set the cell up for them, then run the delivery again |
 | `Set the CI/CD variable` (GitLab) or `Set the repository variable` (GitHub), naming `CENSHARE_PUBLISHER_ROLE`, or `CENSHARE_PUBLISHER_ROLE_TEST` on `test` | That branch's role variable is missing, or empty on this branch | Set it. On GitLab, check that it isn't protected. |
 | `dev has not accepted` | A promotion to test of a package dev never accepted | Deliver that commit to dev first |
 | Test refuses the package as no release branch's build | Test takes only builds of the customer's release refs (`main` unless the customer names others) | Merge to `main`, deliver, and promote that build |

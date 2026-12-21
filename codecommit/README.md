@@ -3,7 +3,7 @@
 For a partner with no CI of their own. The customer hosts the repository in AWS CodeCommit, in their own AWS account,
 with a pipeline (AWS CodeBuild) that delivers each push. Censhare sets both up with the customer. There's nothing to
 copy from this folder: you get a repository that is ready to push to. From the `codecommit/` folder of the
-Censhare partner kit v2026.12.16-41ee7667.
+Censhare partner kit v2026.12.21-716a1474.
 
 The package is the same as on GitHub or GitLab (the kit's `github/`). Only who runs the pipeline differs:
 
@@ -25,6 +25,9 @@ customization.json                        what the package is, and the folders i
 censhare-Custom/censhare-Server/app/...   your files, as in censhare-Custom today
 tools/                                    the kit's scripts the pipeline runs: don't edit them
 ```
+
+`tools/` is the kit release the repository was set up with. The `@v1` tag that GitHub and GitLab pipelines use doesn't
+reach it: Censhare copies a newer kit into `tools/` when a kit fix needs to reach you.
 
 ## 1. Clone
 With AWS's git helper `git-remote-codecommit` (or AWS's credential helper for HTTPS), and your AWS credentials:

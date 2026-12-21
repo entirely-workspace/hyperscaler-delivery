@@ -3,7 +3,7 @@
 Copy this folder into a new GitHub repository of yours. It holds your Censhare customization package and delivers it,
 from GitHub Actions, to the Censhare HyperScaler cells of the customer you work for. Censhare never gets a copy of your
 repository, only the package each push delivers. From the `github/` folder of the Censhare partner kit
-v2026.12.16-41ee7667.
+v2026.12.21-716a1474.
 
 ```
 customization.json                        what the package is, and the folders it owns
@@ -17,8 +17,8 @@ censhare-Custom/censhare-Server/app/...   your files, as in censhare-Custom toda
 - Rename `censhare-Custom/censhare-Server/app/modules/your-vendor/` to your vendor id and put your files there.
 - List every folder your package owns in `owns`. Files outside them are never delivered.
 - Set `touchesMasterdata` to `true` if you deliver masterdata. `activation` is `refresh`: a delivery goes live
-  without a restart once an admin clicks Activate. Set it to `boot` if the package has jars, `.ts`, `.scss` or
-  masterdata.
+  without a restart once an admin clicks Activate. Set it to `boot` if the package has jars, `.ts` or `.scss`.
+  Masterdata goes live with Activate on dev cells; test and production cells take it at their next boot.
 
 The fields are in `REFERENCE.md` of the kit.
 
@@ -57,13 +57,24 @@ The reason is in the run's log, not in the cell's Logs page:
 - **`Set the repository variable …`**: that branch's role variable is missing (step 2).
 - **`Not authorized to perform sts:AssumeRoleWithWebIdentity`**: this repository or branch isn't the one the customer
   delegated, or the variable holds another branch's role.
+- **`no answer from this build` (build FAILED)**: your package was stored, but the cell gave no answer. On a first
+  delivery to a stage, the cell is probably not set up to take your packages yet. Ask the customer to have Censhare set
+  the cell up for them, then run the delivery again.
 - **The cell refused the package, with a reason**: fix it and push again. Ask the customer if it's their setting.
 
 Check the package on your own machine before you push, with no AWS (only python3):
 
 ```sh
-git clone --depth 1 --branch v2026.12.16-41ee7667 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
+git clone --depth 1 --branch v1 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
 bash /tmp/censhare-kit/bin/validate.sh .
 ```
 
 Everything else, from promotion to rollback and taking live changes back to git, is in `GUIDE.md` of the kit.
+
+## Which kit release
+Your pipeline names the kit as `v1`. Censhare moves `v1` to each new kit release once it has
+delivered on Censhare's own cells for a few days, so fixes reach you with no edit, and a release that goes wrong is
+taken back for everyone at once. Each run's log names the release it used, in its first line
+(`censhare delivery kit v...`). To stay on one release, write it instead of `v1` (this kit is
+`v2026.12.21-716a1474`; a commit works too): moving on is then yours to do. A kit that needs something of you, such as a new
+variable or a new package format, comes under a new tag (`v2`), never under `v1`, and Censhare tells you.

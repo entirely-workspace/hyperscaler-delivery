@@ -1,12 +1,12 @@
 # GitLab
 
-Three things, from the Censhare partner kit v2026.12.16-41ee7667:
+Three things, from the Censhare partner kit v2026.12.21-716a1474:
 
 | | What it is | What you do with it |
 |---|---|---|
 | [example/](example/README.md) | A complete project for a customization: your package and its `.gitlab-ci.yml` | Copy it into your own project on gitlab.com, and follow its README |
 | [workflows/](workflows/README.md) | A complete project for workflows and functions: `workflows/`, `functions/` and its `.gitlab-ci.yml` | Copy it into another project of yours on gitlab.com, and follow its README |
-| `deliver.gitlab-ci.yml` | The kit's template, which both projects' `.gitlab-ci.yml` include by URL at this kit's version | Nothing: don't copy it. Your pipeline fetches it |
+| `deliver.gitlab-ci.yml` | The kit's template, which both projects' `.gitlab-ci.yml` include by URL at `v1`, the release Censhare moves it to | Nothing: don't copy it. Your pipeline fetches it |
 
 The template has three jobs for yours to extend:
 

@@ -29,8 +29,8 @@ The package: who it is, where its files are, and the folders it owns.
 | `excludes` | Paths inside an owned folder that are not delivered. |
 | `censhareVersion` | The Censhare versions the package runs on, such as `>=2026.2`. |
 | `hyperscalerContract` | The delivery contract, `1`. |
-| `activation` | `boot` (at the next restart) or `refresh`: the cell installs it live and an admin clicks **Activate** on the Deployments tab, no restart (see the guide, "When it takes effect", for when it still waits for a boot). `refresh` is refused if the package has jars, `.ts` or `.scss`. |
-| `touchesMasterdata` | `true` if the package carries masterdata: masterdata can't be rolled back by files, so it must be declared. |
+| `activation` | `boot` (at the next restart) or `refresh`: the cell installs it live and an admin clicks **Activate** on the Deployments tab, no restart (see the guide, "When it takes effect", for when it still waits for a boot). `refresh` is refused if the package has jars, `.ts` or `.scss`. With `touchesMasterdata`, test and production cells still wait for a boot. |
+| `touchesMasterdata` | `true` if the package carries masterdata: masterdata can't be rolled back by files, so it must be declared. With `refresh`, Activate imports it on dev cells; test and production cells import it at the next boot. |
 | `arch` | `any`, or `arm64` if it has native code: the cells run linux/arm64. |
 | `requiresServices` | Censhare services the package needs. |
 | `replaces` | For each Censhare asset a variant of yours replaces, the checksum of the asset it was made from. |
@@ -41,6 +41,41 @@ The package: who it is, where its files are, and the folders it owns.
 **What a package may own.** A folder of its own, such as `app/modules/acme` or `app/web/src/acme-dam`, and
 `app/masterdata` or `app/assets` as a whole. Not `app` or `app/modules` themselves (too broad), not `app/config` or
 `app/services` (the cell generates them), and no folder another package on the cell owns. `bin/validate.sh` tells you.
+
+### ExifTool configuration and metadata mapping
+Custom XMP namespaces, and metadata read from files on import and written back on export and download. On Classic the
+ExifTool configuration sat on the server or the Service Client; here it comes from your package:
+
+| What | Where in `source` | Owns |
+|---|---|---|
+| ExifTool configuration (custom namespaces and tags) | `app/tools/exiftool/.ExifTool_config` | `app/tools/exiftool` |
+| Read mapping, file to features (import) | `app/modules/asset/metadata-mapping.js` | `app/modules/asset` |
+| Write mapping, features to file (export and download) | `app/modules/asset/metadata-setter.js` | `app/modules/asset` |
+
+- **The configuration** is ExifTool's own format (Perl), the same file as on Classic. At every boot the cell links the
+  server's `~/.ExifTool_config` to it, so every ExifTool run on the cell uses it. The boot log says
+  `exiftool config: ... loaded by ExifTool <version>`. A file that does not load (a Perl error, or one that prints
+  anything) is not used: the boot log has `exiftool config: ERROR` with ExifTool's message, and the cell runs as if
+  you had shipped none until a fixed one is published and the server restarts. Check yours with
+  `EXIFTOOL_HOME=<folder with the file> exiftool -ver` (the version and nothing else).
+- **The two mapping files** replace Censhare's: start from the ones of your Censhare version and add your tags. Tag names
+  are ExifTool's: `XMP-<prefix>:<Tag>`, and `XMP-<prefix>:<Tag>/rdf:Bag/rdf:li` for a list in `metadata-mapping.js`.
+  A feature of your own is masterdata (`app/masterdata`, `touchesMasterdata`).
+- **Without the configuration** ExifTool still reads a custom tag on import, but cannot write it: export and download
+  leave it out.
+- **When it is used:** import (every way a file comes in: the app's Upload page, SFTP, the MCP server's uploads,
+  shared folders and the web client; a file ExifTool cannot read is imported without its metadata and the server logs
+  `Can't extract image attributes of asset`), a new master version, Censhare's export, and **Download** in the
+  HyperScaler app, which asks the server to write the asset's values into a copy of the file. The stored file is not
+  changed when a feature changes. The setter writes pictures only (JPEG, PNG, TIFF, GIF, Photoshop); other files
+  download as stored. The app's Download follows Censhare's own list of those types: a setter of yours that writes into
+  more types does so on Censhare's export, not on the app's Download.
+- **A new master version maps again, and replaces the mapped values:** the product's mapping first clears every feature
+  it sets, so a value a user edited on the asset takes the new file's value, or none if the file has no such tag. That
+  is Classic's behaviour. Keep a value that users maintain in a feature your mapping does not set.
+- **Do not map a file's metadata onto the asset's name** (`@name`): an upload of a file whose name is already an asset
+  finds that asset by name for its new version, and a renamed asset is not found.
+- Example: [examples/exiftool](examples/exiftool/README.md).
 
 **Only committed files are delivered**, and only the tip of the branch: a re-run or a late run of an older push ends
 green and delivers nothing, since a newer push is on its way.
@@ -199,7 +234,10 @@ repository and branch is delivering, and no key is stored.
 CodeCommit has no variables of yours: the customer's CodeBuild has them.
 
 ## The GitHub Action
-`entirely-workspace/hyperscaler-delivery@<kit version>`, with `permissions: { id-token: write, contents: read }`:
+`entirely-workspace/hyperscaler-delivery@v1`, with `permissions: { id-token: write, contents: read }`. `v1` is the kit
+release Censhare has moved it to, once that release delivered on Censhare's own cells; to stay on one release, name it
+(`@v2026.12.16-41ee7667`) or a commit instead. A kit that needs something of you comes as `v2`, never as `v1`. Each
+run's first line names the release that ran (`censhare delivery kit v...`).
 
 | Input | What it is |
 |---|---|
@@ -216,18 +254,18 @@ The job fails when the cell refuses the package, with the cell's reason. GitHub'
 needs; a self-hosted runner needs bash, git, jq, python3, Node (for workflows) and the AWS CLI.
 
 ## The GitLab template
-`gitlab/deliver.gitlab-ci.yml` of the kit, included by URL at the kit's version and extended by your jobs
+`gitlab/deliver.gitlab-ci.yml` of the kit, included by URL at `v1` (or at one release) and extended by your jobs
 (the kit's `gitlab/example/.gitlab-ci.yml`): `.censhare-deliver` for a stage, `.censhare-deliver-dev-cells` for the extra dev
 cells, both without Docker, for customizations and workflows; `.censhare-deliver-functions` for an automations project
 with functions (the kit's `gitlab/workflows/.gitlab-ci.yml`). That one runs in Docker's own image (from ECR Public) with GitLab's `docker:dind` service over TLS, sets
 `BUILD_IMAGES=yes`, registers QEMU on an x86 runner to build for linux/arm64 (`CENSHARE_BINFMT_IMAGE`), and waits up to
-`CENSHARE_DOCKER_WAIT_SECONDS` (60) for Docker to answer. Each runs the kit's `bin/deliver.sh` at its own version, and
-reads the branch and the push from GitLab's own variables.
+`CENSHARE_DOCKER_WAIT_SECONDS` (60) for Docker to answer. Each runs the kit's `bin/deliver.sh` of its own release (the
+template at `v1` names that release), and reads the branch and the push from GitLab's own variables.
 
 ## Commands
-Clone the kit at its version to run them on your own machine:
+Clone the kit at `v1` (or the release your pipeline names) to run them on your own machine:
 ```sh
-git clone --depth 1 --branch <kit version> https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
+git clone --depth 1 --branch v1 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
 ```
 
 | Command | What it does |

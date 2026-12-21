@@ -79,6 +79,13 @@ while [ $# -gt 0 ]; do
     *) usage >&2; fail "unknown argument '$1'" ;;
   esac
 done
+# Which kit runs (#2509): a partner on a moving tag (@v1) has no release in their workflow file, so every run's log names
+# it first, before any check can refuse. The kit's VERSION, one folder up from bin/. The functions' own run (below) is
+# the same kit, so it is named once: that run inherits DELIVER_KIT_NAMED holding this exact line, which no variable a
+# partner's CI sets by chance can (#2545 review).
+if [ -f "$HERE/../VERSION" ]; then kit_line="censhare delivery kit $(head -1 "$HERE/../VERSION")"
+else kit_line="censhare delivery kit: none named ($0 is not from a released kit)"; fi
+if [ "${DELIVER_KIT_NAMED:-}" != "$kit_line" ]; then echo "$kit_line"; export DELIVER_KIT_NAMED=$kit_line; fi
 # publish.sh reads these too: a value given only as a flag must reach it (#684).
 export CUSTOMER PACKAGES_BUCKET ACTIVATE REASON
 if [ -n "$ROLE" ]; then

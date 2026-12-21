@@ -3,7 +3,7 @@
 Copy this folder into a new project of yours on gitlab.com. It holds workflows that react to Censhare's events and the
 functions they call, and delivers both from GitLab CI to the customer's cells, without a restart. This is a project
 of its own, next to your customization's (the kit's `gitlab/example/`). From the `gitlab/workflows/` folder of the
-Censhare partner kit v2026.12.16-41ee7667.
+Censhare partner kit v2026.12.21-716a1474.
 
 <!-- In censhare-hyperscaler this folder has no workflows/ or functions/: build-kit.sh copies them, and .gitignore, in
      from partner-kit/automations/, so the example is kept once. The built kit has them. -->
@@ -17,7 +17,7 @@ functions/<image>/Dockerfile     each function's image, with its code next to it
 
 `workflows/example` and `functions/hello` are placeholders, so the first push delivers: the example workflow calls
 `hello`, and only a `custom.example` event starts it, which nothing sends. Replace them with your own.
-`.gitlab-ci.yml` includes the kit's template at this kit's version, `gitlab/deliver.gitlab-ci.yml`, and extends its
+`.gitlab-ci.yml` includes the kit's template at `v1`, `gitlab/deliver.gitlab-ci.yml`, and extends its
 `.censhare-deliver-functions` job, which needs a runner that can run GitLab's `docker:dind` service: gitlab.com's
 own can. GitLab self-managed is not supported yet: mirror the project to gitlab.com or GitHub (`GUIDE.md`, "Ways in").
 
@@ -86,7 +86,7 @@ Check before you push, with no AWS. `validate.sh` checks one kind at a time: the
 functions with `PACKAGE_TYPE=functions`, which needs Docker with the image built for linux/arm64:
 
 ```sh
-git clone --depth 1 --branch v2026.12.16-41ee7667 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
+git clone --depth 1 --branch v1 https://github.com/entirely-workspace/hyperscaler-delivery.git /tmp/censhare-kit
 python3 -m unittest discover -s functions/hello
 docker buildx build --platform linux/arm64 --provenance=false --sbom=false --load -t hello functions/hello
 bash /tmp/censhare-kit/bin/validate.sh .
@@ -94,3 +94,11 @@ PACKAGE_TYPE=functions bash /tmp/censhare-kit/bin/validate.sh .
 ```
 
 Everything else, from promotion to rollback, is in `GUIDE.md` of the kit.
+
+## Which kit release
+Your pipeline names the kit as `v1`. Censhare moves `v1` to each new kit release once it has
+delivered on Censhare's own cells for a few days, so fixes reach you with no edit, and a release that goes wrong is
+taken back for everyone at once. Each run's log names the release it used, in its first line
+(`censhare delivery kit v...`). To stay on one release, write it instead of `v1` (this kit is
+`v2026.12.21-716a1474`; a commit works too): moving on is then yours to do. A kit that needs something of you, such as a new
+variable or a new package format, comes under a new tag (`v2`), never under `v1`, and Censhare tells you.

@@ -40,11 +40,12 @@ To read:
 | [EVENTS.md](EVENTS.md) | The events a workflow can start on: detail types, members, filters, delivery guarantees, switching them on |
 | [MCP.md](MCP.md) | Connecting an AI agent to a cell: the read-only tools, what they guarantee, how to connect, how to check |
 
-What your pipeline runs. Don't copy it: it's fetched at the version your pipeline names.
+What your pipeline runs. Don't copy it: it's fetched at the version your pipeline names. `v1` is the newest release
+Censhare has moved it to; a dated release (`v2026.12.16-41ee7667`) or a commit stays on that one.
 
 | | |
 |---|---|
-| `action.yml` | The GitHub Action: `uses: entirely-workspace/hyperscaler-delivery@<kit version>` |
+| `action.yml` | The GitHub Action: `uses: entirely-workspace/hyperscaler-delivery@v1` |
 | `gitlab/deliver.gitlab-ci.yml` | The GitLab template both GitLab projects include (`gitlab/example/`, `gitlab/workflows/`) |
 | `bin/`, `lib/`, `docs/events/` | The scripts and checks the pipelines run. `bin/validate.sh` checks your package on your own machine, with no AWS |
 
