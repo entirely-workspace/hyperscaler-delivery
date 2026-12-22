@@ -20,9 +20,10 @@
 #   <vendor>/versions/_workflows/<package>/<commit>.json  a workflows commit's (#1101 review): apart, so the Control
 #                                                         Center's version list never reads them (no package starts with _)
 #   <vendor>/versions/_functions/<package>/<commit>.json  a functions commit's (#674), apart for the same reason
+#   <vendor>/versions/_branding/<package>/<commit>.json   a branding commit's (#2629), apart for the same reason
 #   <vendor>/packages/<hex>/prod-approval.json            the customer's approval for prod (#781), written once
 #   <vendor>/prod/<package>/current.json, history/...     prod's release: what runs, and every promotion
-#   <vendor>/prod/_<type>/<package>/current.json, history/...  a workflows or functions package's prod release (#1478)
+#   <vendor>/prod/_<type>/<package>/current.json, history/...  a workflows, functions or branding package's prod release
 # A run with FROM_STORE=<digest> (and STORE_VENDOR) publishes a stored package instead of a checkout: from an empty
 # folder, every file checked against the manifest and the digest recomputed before anything is sent.
 #
@@ -55,7 +56,14 @@
 #                   functions/images.json, each image's repository and digest; like a workflows package it
 #                   reaches a cell only from the store, run with FROM_STORE and PACKAGE_TYPE=functions (the functions
 #                   activation, #674 step 3), into the cell's incoming-functions/ for its functions deployer (step 5).
-#                   The images are build output; functions.json must be committed
+#                   The images are build output; functions.json must be committed. Or branding (#2629, decision 0039):
+#                   the custom/ folder beside customization.json's source (or beside a root branding.json, which then
+#                   names vendor and package), checked by validate-branding.py (next to this script) and stored as
+#                   exactly its allow-listed files, laid out as custom/; a commit that did not change custom/ stores
+#                   nothing when the last commit that did is stored with the same files (outcome reused). Like the
+#                   other two it reaches a cell only from the store, run with FROM_STORE and PACKAGE_TYPE=branding
+#                   (the branding activation), into the cell's incoming-branding/. Only by PACKAGE_TYPE: deliver.sh
+#                   sets it
 #   SCAN_WAIT_SECONDS  the functions activation's wait for an image's scan to be recorded (#1422), 300 by default
 #   FINDINGS_WAIT_SECONDS  its wait for the critical findings of the first image that has any (#1732), 60 by default
 #   RELEASE_WAIT_SECONDS  on test, how long in all a workflows activation waits for the functions of its release
@@ -201,6 +209,8 @@ from_store() {
   [ "$stored_type" = "${PACKAGE_TYPE:-censhare-custom}" ] \
     || fail "$FROM_STORE is a $stored_type package, and this activation takes ${PACKAGE_TYPE:-censhare-custom} packages: activate it with its own type's activation"
   STORE_COMMIT=$(jq -r '.commit // empty' "$m")
+  # A branding's files are custom/ alone (#2629): its vendor and package are the manifest's.
+  STORE_PACKAGE=$(jq -r '.package // empty' "$m")
   [[ "$STORE_COMMIT" =~ $COMMIT_RE ]] || fail "the stored manifest has no full commit"
   # Every file in one copy (#1951): one get-object per file starts the AWS CLI once per file, and took 17 minutes of a
   # 20 minute activation for 1533 files. Each file is checked against the manifest and the digest recomputed, as before.
@@ -555,18 +565,25 @@ case "${PACKAGE_TYPE:-}" in
       elif [ -f workflows/workflows.json ]; then TYPE=workflows
       elif [ ! -f customization.json ] && [ -f functions/functions.json ]; then TYPE=functions
       else TYPE=censhare-custom; fi ;;
-  censhare-custom|workflows|functions) TYPE=$PACKAGE_TYPE ;;
-  *) fail "PACKAGE_TYPE must be censhare-custom, workflows or functions, not '$PACKAGE_TYPE'" ;;
+  censhare-custom|workflows|functions|branding) TYPE=$PACKAGE_TYPE ;;
+  *) fail "PACKAGE_TYPE must be censhare-custom, workflows, functions or branding, not '$PACKAGE_TYPE'" ;;
 esac
 case "$TYPE" in
   censhare-custom) MANIFEST=customization.json ;;
   workflows) MANIFEST=workflows/workflows.json ;;
   functions) MANIFEST=functions/functions.json ;;
+  # A branding (#2629) is the customization's, beside its source; a repository with no customization names it in
+  # branding.json. From the store (FROM_STORE) the folder holds custom/ alone: the stored manifest names the package.
+  branding) MANIFEST=customization.json; [ -f "$MANIFEST" ] || MANIFEST=branding.json ;;
 esac
-[ -f "$MANIFEST" ] || fail "no $MANIFEST here ($(pwd)); set working-directory to the folder that has it"
-jq -e 'type == "object"' "$MANIFEST" >/dev/null 2>&1 || fail "$MANIFEST is not a JSON object"
-VENDOR=$(jq -r '.vendor // empty' "$MANIFEST")
-PACKAGE=$(jq -r '.package // empty' "$MANIFEST")
+if [ "$TYPE" = branding ] && [ -n "${FROM_STORE:-}" ] && [ "$MODE" = run ]; then
+  VENDOR=$STORE_VENDOR PACKAGE=$STORE_PACKAGE
+else
+  [ -f "$MANIFEST" ] || fail "no $MANIFEST here ($(pwd)); set working-directory to the folder that has it"
+  jq -e 'type == "object"' "$MANIFEST" >/dev/null 2>&1 || fail "$MANIFEST is not a JSON object"
+  VENDOR=$(jq -r '.vendor // empty' "$MANIFEST")
+  PACKAGE=$(jq -r '.package // empty' "$MANIFEST")
+fi
 # A workflows package is the workflows/ folder; a customization names its folder.
 if [ "$TYPE" = workflows ]; then SOURCE=workflows; else SOURCE=$(jq -r '.source // empty' "$MANIFEST"); fi
 [[ "$VENDOR" =~ $NAME_RE ]] || fail "$MANIFEST: \"vendor\" must be lower-case [a-z0-9_-], not '$VENDOR'"
@@ -579,6 +596,10 @@ fi
 # Functions the same way (#674 step 3): from the store only, by digest, into the cell's functions intake.
 if [ "$TYPE" = functions ] && { { [ "$MODE" = run ] && [ -z "${FROM_STORE:-}" ]; } || [ -n "$VERSION" ]; }; then
   fail "a functions package reaches a cell only from the store: deliver it (deliver.sh), or activate a stored digest (FROM_STORE)"
+fi
+# And a branding (#2629): into the cell's branding intake, by digest.
+if [ "$TYPE" = branding ] && { { [ "$MODE" = run ] && [ -z "${FROM_STORE:-}" ]; } || [ -n "$VERSION" ]; }; then
+  fail "a branding package reaches a cell only from the store: deliver it (deliver.sh), or activate a stored digest (FROM_STORE)"
 fi
 case "$ACTIVATE" in next-boot|now) ;; *) fail "activate must be next-boot or now, not '$ACTIVATE'" ;; esac
 # Workflows go live when the cell deploys them, without a restart: activate and its reason do not apply (the notice below).
@@ -757,6 +778,11 @@ elif [ -n "${FROM_STORE:-}" ] && [ "$MODE" = run ]; then
       '{action: "deploy", type: "functions", commit: $c, digest: $d} + (if $r == "" then {} else {rollout: $r} end)')
     [ "$ACTIVATE" = now ] && echo "${N}activate: now does not apply to functions: they go live when the cell deploys them, without a restart"
     WHAT="deploy the functions of $VENDOR/$PACKAGE $DIGEST @ $ID from the store (${#FILES[@]} files)"
+  elif [ "$TYPE" = branding ]; then
+    # The cell records it (#2629, slice 1): the web client and the login page take it at the next deploy or release.
+    REQUEST=$(jq -nc --arg c "$ID" --arg d "$DIGEST" '{action: "deploy", type: "branding", commit: $c, digest: $d}')
+    [ "$ACTIVATE" = now ] && echo "${N}activate: now does not apply to a branding: the cell's web client and login page take it at its next deploy or release"
+    WHAT="deploy the branding of $VENDOR/$PACKAGE $DIGEST @ $ID from the store (${#FILES[@]} files)"
   else
     REQUEST=$(jq -nc --arg a "$ACTIVATE" --arg r "$REASON" \
       '{action: "publish", activate: $a} + (if $r == "" then {} else {reason: $r} end)')
@@ -813,6 +839,31 @@ elif [ "$TYPE" = functions ]; then
     [ "${#IMAGES[@]}" -gt 0 ] || fail "the functions validator named no images"
     WHAT="store the functions of $VENDOR/$PACKAGE @ $ID (${#IMAGES[@]} image(s))"
   fi
+elif [ "$TYPE" = branding ]; then
+  # The custom/ folder beside the source, or beside branding.json (#2629): exactly the files validate-branding.py
+  # allows, as committed (it lists the tracked ones), stored as custom/<path> wherever the repository keeps the folder.
+  if [ "$MANIFEST" = customization.json ]; then
+    src=$(jq -r '.source // empty' "$MANIFEST"); src=${src%/}; BDIR=$(dirname "${src:-.}")/custom; BDIR=${BDIR#./}
+  else
+    BDIR=custom
+  fi
+  if [ "$MODE" = check ]; then
+    WHAT="the branding of $VENDOR/$PACKAGE @ $ID"
+  else
+    kit=$(dirname "$SELF")
+    for V in "$kit/validate-branding.py" "$kit/../validate-branding.py"; do [ -f "$V" ] && break; done
+    [ -f "$V" ] || fail "validate-branding.py is not next to $SELF: a branding is not stored unchecked"
+    listed=$(mktemp "${TMPDIR:-/tmp}/branding-files.XXXXXX")
+    python3 -I "$V" . --files-json "$listed" || { rm -f "$listed"; fail "the branding does not pass its check (above): nothing was stored"; }
+    BRANDING_FILES=() FILES=()
+    while IFS= read -r f; do
+      [[ "$f" == "$BDIR/"* ]] || { rm -f "$listed"; fail "the branding validator named $f, outside $BDIR"; }
+      BRANDING_FILES+=("$f") FILES+=("custom/${f#"$BDIR/"}")
+    done < <(jq -r '.[]' "$listed")
+    rm -f "$listed"
+    [ "${#FILES[@]}" -gt 0 ] || fail "the branding validator named no files"
+    WHAT="store the branding of $VENDOR/$PACKAGE @ $ID (${#FILES[@]} files)"
+  fi
 else
   [ -n "$SOURCE" ] || fail "customization.json: \"source\" names the folder with censhare-Server's app/ (e.g. censhare-Custom/censhare-Server)"
   case "/$SOURCE/" in */../*|*/./*|//*) fail "customization.json: \"source\" must be a folder inside the repository, not '$SOURCE'" ;; esac
@@ -840,6 +891,8 @@ case "$MODE" in run|store) ;; *) fail "usage: publish.sh check|run|store" ;; esa
 [ "$MODE" = store ] || [ -n "${BUCKET:-}" ] || fail "bucket is required"
 
 BASE="incoming/$VENDOR/$PACKAGE/$ID"
+# A branding (#2629): a folder of its own per activation, into the cell's branding intake.
+[ "$TYPE" = branding ] && BASE="incoming-branding/$VENDOR/$PACKAGE/$ID-$RUN"
 # A workflows package (#1071): its own intake, and a folder of its own per activation, with every file. The cell keeps no
 # workflows versions to activate again, and incoming files expire: each activation, a rollback too, brings the package.
 [ "$TYPE" = workflows ] && BASE="incoming-workflows/$VENDOR/$PACKAGE/$ID-$RUN"
@@ -1013,6 +1066,41 @@ reuse_unchanged_functions() {
   DIGEST=$d
   outcome stored
 }
+# stage_branding (#2629): the branding's files copied into a folder as custom/<path>, where the store reads them, and
+# their digest, computed as every package's.
+stage_branding() {
+  local i stage="$TMP/branding"
+  for i in "${!FILES[@]}"; do
+    mkdir -p "$stage/$(dirname "${FILES[$i]}")" && cp "${BRANDING_FILES[$i]}" "$stage/${FILES[$i]}" \
+      || fail "could not stage ${BRANDING_FILES[$i]}"
+  done
+  DIGEST="sha256:$(cd "$stage" && sha256 "${FILES[@]}" | sha256 | cut -d' ' -f1)"
+}
+# branding_changed_at (#2629): the last commit, up to this one, that changed the branding's folder, read as
+# functions_changed_at reads theirs (a shallow clone that cannot tell: this commit).
+branding_changed_at() {
+  local c shallow
+  c=$(git log -1 --first-parent --format=%H "$ID" -- "$BDIR" 2>/dev/null) || c=""
+  [[ "$c" =~ $COMMIT_RE ]] || { echo "$ID"; return 0; }
+  shallow=$(git rev-parse --git-path shallow 2>/dev/null)
+  if [ -n "$shallow" ] && [ -f "$shallow" ] && grep -qx "$c" "$shallow"; then echo "$ID"; else echo "$c"; fi
+}
+# reuse_unchanged_branding (#2629): a push that did not change custom/ is no new branding version. When the last commit
+# that changed it stored the same files (its pointer names this digest), nothing is stored and no pointer written: the
+# outcome is reused, with that digest, and deliver.sh activates it only if the stage has not taken it. Returns 1 when
+# the commit stores its own (it changed custom/, the last change is not stored, or its files were others).
+reuse_unchanged_branding() {
+  [ -n "${CHANGED_AT:-}" ] && [ "$CHANGED_AT" != "$ID" ] && [ "${STORE_POINTER:-yes}" != no ] || return 1
+  [ -n "${PACKAGES_BUCKET:-}" ] || fail "PACKAGES_BUCKET is required to store"
+  local last="$VENDOR/versions/_branding/$PACKAGE/$CHANGED_AT.json" err d
+  if ! err=$(aws s3api get-object --bucket "$PACKAGES_BUCKET" --key "$last" "$TMP/last.json" 2>&1 >/dev/null); then
+    case "$err" in *NoSuchKey*|*"(404)"*|*"Not Found"*) return 1 ;; *) fail "the pointer of $CHANGED_AT could not be read: $err" ;; esac
+  fi
+  d=$(jq -r '.digest // empty' "$TMP/last.json" 2>/dev/null)
+  [ "$d" = "$DIGEST" ] || return 1
+  echo "branding unchanged since $CHANGED_AT: it is $DIGEST; nothing stored"
+  outcome reused --arg changedAt "$CHANGED_AT"
+}
 store_package() {
   [ -n "${PACKAGES_BUCKET:-}" ] || fail "PACKAGES_BUCKET is required to store"
   [ -z "$VERSION" ] || fail "store stores a commit, not a version (VERSION)"
@@ -1021,6 +1109,7 @@ store_package() {
   local pointer="$VENDOR/versions/$PACKAGE/$ID.json"
   [ "$TYPE" = workflows ] && pointer="$VENDOR/versions/_workflows/$PACKAGE/$ID.json"
   [ "$TYPE" = functions ] && pointer="$VENDOR/versions/_functions/$PACKAGE/$ID.json"
+  [ "$TYPE" = branding ] && pointer="$VENDOR/versions/_branding/$PACKAGE/$ID.json"
   # One commit, one functions package (#1255 review). Its digest covers the zips the customer's CI built, and a build
   # rarely gives the same bytes twice (a zip carries its build time), so a re-run or the same commit on the next stage
   # branch makes another digest. The commit keeps the package first stored for it, which is what its pointer names and
@@ -1174,6 +1263,10 @@ reported_build() {
 if [ "$MODE" = store ]; then
   REPORTED=$(reported_build)
   if [ "$TYPE" = functions ]; then CHANGED_AT=$(functions_changed_at); reuse_unchanged_functions && exit 0; push_images; fi
+  if [ "$TYPE" = branding ]; then
+    stage_branding; CHANGED_AT=$(branding_changed_at); reuse_unchanged_branding && exit 0
+    cd "$TMP/branding" || fail "could not stage the branding"
+  fi
   store_package; exit 0
 fi
 

@@ -20,6 +20,7 @@ your pipeline fetches the kit's scripts at the version it names.
 | **Workflows and functions** (automations), on GitHub | `automations/` | [automations/README.md](automations/README.md) |
 | **Workflows and functions** (automations), on GitLab | `gitlab/workflows/` | [gitlab/workflows/README.md](gitlab/workflows/README.md) |
 | **Another CI** with OIDC sign-in to AWS | nothing | `bin/deliver.sh`, in [REFERENCE.md](REFERENCE.md#commands) |
+| **Branding** (the web client's colours and logos, the login page), with any of the above | `custom/`, beside your source | [REFERENCE.md](REFERENCE.md#custom-branding) |
 
 GitLab self-managed isn't supported yet: mirror to gitlab.com or GitHub, or use CodeCommit.
 

@@ -16,6 +16,10 @@
 # others, is checked by the functions validator (lib/function-validate-cli.ts): the deploy's rules for functions.json,
 # and each function's image, built before for linux/arm64 (Docker, at most 10 GB). PACKAGE_TYPE (censhare-custom,
 # workflows or functions) says which; with workflows/ there, the functions are checked only with PACKAGE_TYPE=functions.
+# A branding package (#2629), the custom/ folder beside the source (or beside a root branding.json), is checked by the
+# branding validator (bin/validate-branding.py): exactly the allow-listed branding files, Cognito's login image limits
+# and the credential scan. Only with PACKAGE_TYPE=branding: deliver.sh sets it for the branding of a repository that
+# also delivers a censhare-custom package.
 #
 # Exit: 0 passes (warnings are printed), 1 refused (the reasons are printed), 2 could not check.
 set -uo pipefail
@@ -30,9 +34,19 @@ case "${PACKAGE_TYPE:-}" in
       elif [ -f "$DIR/workflows/workflows.json" ]; then TYPE=workflows
       elif [ ! -f "$DIR/customization.json" ] && [ -f "$DIR/functions/functions.json" ]; then TYPE=functions
       else TYPE=censhare-custom; fi ;;
-  censhare-custom|workflows|functions) TYPE=$PACKAGE_TYPE ;;
-  *) fail "PACKAGE_TYPE must be censhare-custom, workflows or functions, not '$PACKAGE_TYPE'" ;;
+  censhare-custom|workflows|functions|branding) TYPE=$PACKAGE_TYPE ;;
+  *) fail "PACKAGE_TYPE must be censhare-custom, workflows, functions or branding, not '$PACKAGE_TYPE'" ;;
 esac
+if [ "$TYPE" = branding ]; then
+  # The kit ships it next to this script; this repository keeps it in scripts/. -I: it reads the partner's files.
+  for V in "$HERE/validate-branding.py" "$HERE/../validate-branding.py"; do [ -f "$V" ] && break; done
+  [ -f "$V" ] || fail "validate-branding.py is not next to $0"
+  command -v python3 >/dev/null || fail "python3 is needed to check the branding"
+  python3 -I "$V" "$DIR" "$@"
+  rc=$?
+  [ "$rc" -le 1 ] && exit "$rc"
+  exit 2
+fi
 if [ "$TYPE" = functions ]; then
   [ $# = 0 ] || fail "the functions validator takes no options ($*)"
   [ -f "$DIR/functions/functions.json" ] || fail "no functions/functions.json in $DIR"

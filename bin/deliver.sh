@@ -54,6 +54,19 @@
 # first and waits for the cell's answer, then the workflows (which may call them), in one run (#674 step 6); a failed
 # functions delivery stops the workflows. PACKAGE_TYPE=functions or workflows delivers one of them only.
 #
+# A branding (#2629, decision 0039): the custom/ folder beside customization.json's source (classic's censhare-Custom
+# layout), or beside a root branding.json {"vendor", "package"[, "branding": "<name>.json"]} in a repository that delivers
+# no customization: a branding alone, or after an automations repository's functions and workflows. Checked by the branding validator (exactly its allow-listed files), stored with "type": "branding",
+# and activated by its own activation, <customer>-<vendor>-<stage>-activate-branding, whose cell records it for the web
+# client and the login page of its next deploy or release; WAIT_MINUTES defaults to 60 for it. Its delegation names
+# "branding" in its types (one delegation per customer may). A repository with customization.json and custom/ delivers
+# the customization first and waits for the cell's answer, then the branding, in one run; a failed customization stops
+# the branding, a failed branding fails the run and the customization's answer stands. When its delegation does not
+# list branding (its role may not list the branding pointers), a run that found custom/ by itself says so before the
+# branding is checked or stored, and ends with the customization's result. A push that
+# changes nothing under custom/ stores no branding, and activates it only when the stage has not taken it.
+# PACKAGE_TYPE=censhare-custom or branding delivers one of them only.
+#
 # Exit: 0 the cell published or activated it (every cell, for the extra dev cells), a newer push superseded this one, or
 # no extra dev cell follows this branch; 1 an activation failed or a cell refused (or would refuse: the check before
 # storing), 2 not sent.
@@ -174,6 +187,17 @@ if [ -n "$DEV_CELLS" ]; then
 fi
 # The package's type, from the commit's files; publish.sh and validate.sh are told it, so all three agree.
 in_commit() { git cat-file -e "HEAD:./$1" 2>/dev/null; }
+# An automations repository with a root branding.json (#2629: a customer whose only repository is its workflows'): its
+# functions and workflows first, in a run of their own, then the branding here. A failed automations run stops the
+# branding. branding.json asks for it, so a delegation without branding fails the run (below), as in a branding-only
+# repository. Not for the extra dev cells, which take customizations only.
+if [ -z "${PACKAGE_TYPE:-}" ] && [ -z "$DEV_CELLS" ] && [ -z "${KIT_AUTOMATIONS_ONLY:-}" ] && ! in_commit customization.json \
+   && in_commit branding.json && in_commit custom && { in_commit workflows/workflows.json || in_commit functions/functions.json; }; then
+  echo "automations and a branding: the automations first"
+  KIT_AUTOMATIONS_ONLY=yes bash "$0" ${ARGS[@]+"${ARGS[@]}"} || exit $?
+  echo "then the branding (custom)"
+  PACKAGE_TYPE=branding
+fi
 # Functions and workflows in one automations repository: the functions first, in a run of their own (workflows may call
 # them), then the workflows here. A failed functions run stops the workflows (its exit code is this run's).
 if [ -z "${PACKAGE_TYPE:-}" ] && in_commit functions/functions.json && ! in_commit customization.json; then
@@ -186,17 +210,55 @@ if [ -z "${PACKAGE_TYPE:-}" ] && in_commit functions/functions.json && ! in_comm
     PACKAGE_TYPE=functions
   fi
 fi
+# The branding's folder in the commit (#2629): beside customization.json's source, or beside a root branding.json.
+branding_dir() {
+  local src d
+  if in_commit customization.json; then
+    src=$(git show HEAD:./customization.json 2>/dev/null | jq -r '.source // empty' 2>/dev/null); src=${src%/}
+    [ -n "$src" ] || return 1
+    d=$(dirname "$src")/custom; d=${d#./}
+  elif in_commit branding.json; then
+    d=custom
+  else
+    return 1
+  fi
+  in_commit "$d" && printf '%s' "$d"
+}
+# A customization and its branding: the customization first, in a run of its own, then the branding here. A failed
+# customization stops the branding. Not for the extra dev cells, which take customizations only.
+if [ -z "${PACKAGE_TYPE:-}" ] && [ -z "$DEV_CELLS" ] && ! in_commit workflows/workflows.json && branding_dir >/dev/null; then
+  if in_commit customization.json; then
+    echo "a customization and its branding: the customization first"
+    PACKAGE_TYPE=censhare-custom bash "$0" ${ARGS[@]+"${ARGS[@]}"} || exit $?
+    echo "then the branding ($(branding_dir))"
+    BRANDING_FOUND=yes
+    # Only a delegation that lists branding may list its branding pointers (the customer stack's publisher role,
+    # #2629 review). Without it (or with a customer stack from before branding), a custom/ found by itself is skipped
+    # here, before it is checked or stored: a pipeline is never failed for a branding the customer did not ask of it.
+    bv=$(git show HEAD:./customization.json | jq -r '.vendor // empty' 2>/dev/null)
+    bp=$(git show HEAD:./customization.json | jq -r '.package // empty' 2>/dev/null)
+    if ! aws s3api list-objects-v2 --bucket "$PACKAGES_BUCKET" --prefix "$bv/versions/_branding/$bp/" --max-keys 1 \
+         --query 'KeyCount' --output text >/dev/null 2>"$TMP/err"; then
+      if grep -q AccessDenied "$TMP/err"; then
+        echo "custom/ is not delivered: this pipeline's delegation does not list branding (ask the customer to add \"branding\" to its \"types\"; one delegation per customer may); the customization above is delivered" >&2
+        exit 0
+      fi
+    fi
+  fi
+  PACKAGE_TYPE=branding
+fi
 case "${PACKAGE_TYPE:-}" in
   "") if in_commit customization.json && in_commit workflows/workflows.json; then
         fail "the commit has both customization.json and workflows/workflows.json: set PACKAGE_TYPE to censhare-custom or workflows"
       elif in_commit workflows/workflows.json; then PACKAGE_TYPE=workflows; else PACKAGE_TYPE=censhare-custom; fi ;;
-  censhare-custom|workflows|functions) ;;
-  *) fail "PACKAGE_TYPE must be censhare-custom, workflows or functions, not '$PACKAGE_TYPE'" ;;
+  censhare-custom|workflows|functions|branding) ;;
+  *) fail "PACKAGE_TYPE must be censhare-custom, workflows, functions or branding, not '$PACKAGE_TYPE'" ;;
 esac
 export PACKAGE_TYPE
 # Building and deploying the workflows or functions stack takes longer than a customization's intake: unless given,
-# wait longer (signing comes first for functions).
+# wait longer (signing comes first for functions). A branding's cell may build the web client (decision 0039): longer.
 [ "$PACKAGE_TYPE" != censhare-custom ] && [ -z "$WAIT_GIVEN" ] && WAIT_MINUTES=40
+[ "$PACKAGE_TYPE" = branding ] && [ -z "$WAIT_GIVEN" ] && WAIT_MINUTES=60
 # The extra dev cells take customizations only (#1189): they have no workflows or functions activation, so neither is
 # stored for them either (a functions package stored without a pointer would reach no cell).
 if [ -n "$DEV_CELLS" ] && [ "$PACKAGE_TYPE" != censhare-custom ]; then
@@ -252,6 +314,10 @@ if [ "$PACKAGE_TYPE" = functions ]; then
 elif [ -f "$HERE/validate.sh" ]; then
   if [ "$PACKAGE_TYPE" = workflows ]; then
     CHECKED=(workflows functions/functions.json functions.json)
+  elif [ "$PACKAGE_TYPE" = branding ]; then
+    # The manifest that says where custom/ is, and the folder: the validator refuses anything else in it.
+    BDIR=$(branding_dir) || BDIR=custom
+    CHECKED=(customization.json branding.json "$BDIR")
   else
     SRC=$(git show HEAD:./customization.json 2>/dev/null | jq -r '.source // empty' 2>/dev/null)
     CHECKED=(customization.json ${SRC:+"$SRC"})
@@ -279,6 +345,15 @@ SRC_BRANCH=; [ -n "$TAG" ] || SRC_BRANCH=${BRANCH:-}  # a tag is no branch: repo
 # is passed here, or a CodeCommit build would report no ref (#1585 review). GitHub and GitLab report their own.
 SOURCE_BRANCH=$SRC_BRANCH OUTCOME_FILE="$TMP/stored.json" bash "$HERE/publish.sh" store || exit 2
 DIGEST=$(jq -r .digest "$TMP/stored.json") VENDOR=$(jq -r '.package | split("/")[0]' "$TMP/stored.json")
+# A branding no commit since the last stored one changed (#2629): the stage that has it already is not asked again.
+if [ "$PACKAGE_TYPE" = branding ] && [ "$(jq -r '.status // empty' "$TMP/stored.json")" = reused ]; then
+  if aws s3api get-object --bucket "$PACKAGES_BUCKET" --key "$VENDOR/packages/${DIGEST#sha256:}/$STAGE-result.json" "$TMP/had.json" >/dev/null 2>&1 \
+     && case "$(jq -r '.status // empty' "$TMP/had.json" 2>/dev/null)" in published|activated) true ;; *) false ;; esac; then
+    echo "$STAGE has it already: nothing activated"
+    exit 0
+  fi
+  echo "$STAGE has not taken it: activating it again"
+fi
 
 # 2. Activated in the stage's cell by digest, or in each extra dev cell that follows this branch (#1189). The publisher
 # role may pass FROM_STORE, ACTIVATE and REASON, and where the push came from (SOURCE_REPOSITORY, SOURCE_BRANCH). As
@@ -353,10 +428,18 @@ start() {  # start <stage or cell>: prints the build id
   [ "$PACKAGE_TYPE" = workflows ] && project="$project-workflows"
   # And a functions package (#674): its activation carries it to the cell's functions deployer, which signs and deploys it.
   [ "$PACKAGE_TYPE" = functions ] && project="$project-functions"
+  # And a branding (#2629): its cell records it for the web client and the login page.
+  [ "$PACKAGE_TYPE" = branding ] && project="$project-branding"
   # The cell role's credentials exported in the subshell, never on a command line another process could read.
   until b=$( [ -z "$key" ] || export AWS_ACCESS_KEY_ID="$key" AWS_SECRET_ACCESS_KEY="$secret" AWS_SESSION_TOKEN="$session"
              aws codebuild start-build --project-name "$project" --environment-variables-override "$o" \
               --query build.id --output text 2>"$TMP/err"); do
+    # A custom/ found beside the customization, with a delegation that does not list branding (#2629): said, and the run
+    # ends with the customization's result. Asked for (PACKAGE_TYPE=branding, or branding.json), it fails below.
+    if [ -n "${BRANDING_FOUND:-}" ] && grep -qE 'AccessDenied|ResourceNotFound' "$TMP/err"; then
+      echo "custom/ is not delivered: this pipeline's delegation does not list branding (ask the customer to add \"branding\" to its \"types\"; one delegation per customer may); the customization above is delivered" >&2
+      return 0
+    fi
     # A stage's start that says where the push came from is refused by a customer stack from before #1189: that stack
     # must be deployed first (RUNBOOK, rollout order), not worked around here.
     if [ -z "$DEV_CELLS" ] && [ -n "${SOURCE_REPOSITORY:-}" ] && grep -q AccessDenied "$TMP/err"; then

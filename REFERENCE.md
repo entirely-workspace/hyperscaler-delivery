@@ -36,7 +36,7 @@ The package: who it is, where its files are, and the folders it owns.
 | `replaces` | For each Censhare asset a variant of yours replaces, the checksum of the asset it was made from. |
 | `parameters`, `secrets` | Values that differ per cell, which the customer sets (below). |
 | `settings` | Server settings the package can't own as files. |
-| `client` | The customer's own web client: `{ "branding": "<name>" }`, with `custom/<name>.json` and its logos laid out as in classic's censhare-Custom. Without it, a branding in `custom/` is found and checked as it is. |
+| `client` | Not in a partner's package: the cell refuses it. The web client's and the login page's look is a package of its own (`custom/`, below). |
 
 **What a package may own.** A folder of its own, such as `app/modules/acme` or `app/web/src/acme-dam`, and
 `app/masterdata` or `app/assets` as a whole. Not `app` or `app/modules` themselves (too broad), not `app/config` or
@@ -207,9 +207,47 @@ A function with an `event` or `schedule` trigger may not have a name ending in `
   Read it per call (or cache it a few minutes), so a new value needs no delivery. Only functions delivered as images can
   name secrets.
 
-`PACKAGE_TYPE` says which kind a run checks or delivers: `censhare-custom`, `workflows` or `functions`. A repository
-with both `customization.json` and `workflows/workflows.json` must set it. In an automations repository, `validate.sh`
-checks the workflows by default; check the functions with `PACKAGE_TYPE=functions` (the pipeline delivers both).
+`PACKAGE_TYPE` says which kind a run checks or delivers: `censhare-custom`, `workflows`, `functions` or `branding`. A
+repository with both `customization.json` and `workflows/workflows.json` must set it. In an automations repository,
+`validate.sh` checks the workflows by default; check the functions with `PACKAGE_TYPE=functions` (the pipeline delivers
+both). A customization with a `custom/` beside it delivers the customization, then the branding; check the branding
+with `PACKAGE_TYPE=branding`.
+
+## custom/ (branding)
+**Deliver the customer's look**: the web client's colours and logos and the login page, as a package of its own.
+
+```
+custom/<name>.json                        the web client branding
+custom/assets/images/logo_<name>.png      its logo for the light theme, PNG
+custom/assets/images/logo_<name>_dark.png and for the dark theme
+custom/login/                             optional: the login page (below)
+```
+
+- **Where.** Beside the folder `customization.json`'s `source` names, as in classic's censhare-Custom: with
+  `"source": "censhare-Custom/censhare-Server"`, in `censhare-Custom/custom/`. A repository with no customization has
+  `custom/` at its root and a `branding.json` beside it: `{ "vendor": "<vendor>", "package": "<package>" }`, optionally
+  with `"branding": "<name>.json"`, the branding's file. That repository may hold nothing else, or be your automations
+  repository (`workflows/`, `functions/`): each push then delivers the functions, the workflows, then the branding,
+  and a failed functions or workflows delivery stops the branding.
+- **Exactly these files.** `<name>.json` is a copy of the client's `censhare.json` with one branding besides
+  `censhare5` in `release.brandings`, named by letters and digits, with `color20` to `color23` and their `_dark` versions
+  as `#rgb` or `#rrggbb`. `login/` may hold `background`, `logo`, `form-background`, `header-logo` and `footer-logo`
+  (each also `_dark`) as PNG, JPEG or SVG, `favicon.ico` or `favicon.svg`, and `login.json`: `mode` (`light`, `dark`,
+  `auto`), `form` (`horizontal` `left`, `center` or `right`; `vertical` `top`, `center` or `bottom`; `cornerRadius` 0 to
+  20), `spacing` (`compact`, `regular`), and `color20`, `color21` and their `_dark` over the web client's. Any other
+  file under `custom/` is refused with its path, never left out.
+- **Limits.** Images are checked by their content, not their name; an SVG with a script, an event handler, an entity,
+  a style that loads something or a link out of the image is refused. The cell runs the same check again. A login image is at most 750 KB, all of them together about 1.4 MB, and a form logo between 1:1
+  and 4:1. Symbolic links and credentials are refused.
+- **Who.** The customer must allow `branding` for your repository (`"types"` in its delegation). One delegation per
+  customer may: one cell has one look. Without it, a push delivers the customization and says `custom/ is not
+  delivered`.
+- **When it takes effect.** The cell records the branding at once and answers `branding <12 hex digits> stored; …`; the
+  web client and the login page take it at the cell's next deploy or release, and every release after keeps it. A cell
+  whose web client Censhare builds from the customer's frontend source refuses it: that branding is delivered with the
+  frontend source. So does a cell with no customer repository of its own (`released as an edition cell`): ask
+  Censhare which of the customer's cells take a branding.
+- **Removing it.** A push without `custom/` removes nothing. Ask Censhare to remove a branding from a cell.
 
 ## Variables
 Every variable the examples' pipelines read, with the values the customer gives you. On GitHub they are repository
@@ -247,7 +285,7 @@ run's first line names the release that ran (`censhare delivery kit v...`).
 | `reason` | Why now; kept in the cell's record. |
 | `region` | The package store's region, `eu-central-1` by default. |
 | `working-directory` | The folder with `customization.json`, `.` by default. |
-| `wait-minutes` | How long to wait for the cell's answer: 20 minutes for a customization, 40 for workflows or functions. |
+| `wait-minutes` | How long to wait for the cell's answer: 20 minutes for a customization, 40 for workflows or functions, 60 for a branding. |
 | `dev-cells` | `true`: deliver to the extra dev cells that follow this branch, never to a stage. |
 
 The job fails when the cell refuses the package, with the cell's reason. GitHub's own runners have everything it

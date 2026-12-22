@@ -1,5 +1,5 @@
 name: Deliver to the extra dev cells
-# censhare HyperScaler partner kit v2026.12.21-716a1474. Each push to any branch goes to the customer's extra dev cells that
+# censhare HyperScaler partner kit v2026.12.22-e0dd25bb. Each push to any branch goes to the customer's extra dev cells that
 # follow this repository and that branch (each cell's Solution Console, Deployments tab), at once. A push no cell follows
 # ends green with nothing delivered. Never a stage: main and test go through deliver.yml.
 on:
@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # v1: the kit release Censhare has moved it to, once that release delivered on Censhare's own cells. To
-      # stay on one release, write it instead (v2026.12.21-716a1474, or a commit). The run's first line names the one it used.
+      # stay on one release, write it instead (v2026.12.22-e0dd25bb, or a commit). The run's first line names the one it used.
       - uses: entirely-workspace/hyperscaler-delivery@v1
         with:
           customer: ${{ vars.CENSHARE_CUSTOMER }}

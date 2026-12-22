@@ -74,6 +74,13 @@ Until then, mirror the repository to gitlab.com or GitHub, or use CodeCommit.
   them; they go live at once, with no restart. A rollback is delivering the earlier commit again. The customer must
   allow workflows for your repository (`"types"` in its delegation, or for all of the customer's delegations); without it, the package is stored but the activation is
   refused (`AccessDenied` on `StartBuild`).
+- **Branding** (`custom/` beside your source, or at the root with a `branding.json`: REFERENCE.md, "custom/
+  (branding)") goes the same way, after the customization of the same push: checked, stored by digest, and recorded by
+  the stage's cell, which answers `branding <12 hex digits> stored; …`. The web client and the login page take it at
+  the cell's next deploy or release, and every release after keeps it. The customer must allow `branding` for your
+  repository (`"types"` in its delegation; one delegation per customer may); without it, the push delivers the
+  customization and says `custom/ is not delivered`. A push without `custom/` removes nothing: to take a branding off a
+  cell, ask Censhare.
 - **Functions** (`functions/functions.json` with your vendor, package and, per function, the container `image` your CI
   builds first, in any language, with Lambda's Runtime Interface Client; AWS's base images have it) go the same way,
   before the workflows of the same push. The kit checks each image is there, linux/arm64 and at most 10 GB, pushes it
@@ -360,6 +367,11 @@ Local changes' Workflows side lists them as **Not in git**. In your clone of the
 | `dev has not accepted` | A promotion to test of a package dev never accepted | Deliver that commit to dev first |
 | Test refuses the package as no release branch's build | Test takes only builds of the customer's release refs (`main` unless the customer names others) | Merge to `main`, deliver, and promote that build |
 | The Solution Console shows no "on main" or "not on main" beside your build | The kit records it only when your checkout has `origin/main` and is not shallow | Fetch `main` with full history before the kit's step (GitHub: `actions/checkout` with `fetch-depth: 0`); it is shown as reported, and changes nothing about what reaches test |
+| The branding check names a file under `custom/` that `is not a branding file` | The branding is exactly its `.json`, two logos and `login/`'s images, favicon and `login.json`; anything else is refused, never left out | Move the file out of `custom/` |
+| The branding check says `KB per image` (at most 750 KB), `the login images together are` or `logo ratio` | The login page's images are over Cognito's limits | Make the image smaller, or the logo between 1:1 and 4:1 |
+| The branding check says `needs exactly one branding besides censhare5` or `holds several branding files` | One cell has one look | Keep one branding in `release.brandings` and one `.json` in `custom/` |
+| `custom/ is not delivered: this pipeline's delegation does not list branding` | The customer hasn't allowed branding for your repository | Ask the customer to add `branding` to your delegation's `"types"`; the customization was delivered |
+| The cell refused the branding: the cell's web client is built from its repository's frontend source | Censhare builds this cell's web client from the customer's frontend source, and its branding comes with it | Ask the customer: the branding is delivered with the frontend source, not by you |
 | The cell refused the package, with a reason | The cell's own checks refused it: a collision with another package, a missing setting or a missing asset | Fix it and push again. Ask the customer if it's their setting. |
 | Green, but "superseded" | A newer push is delivering | Nothing to do |
 | `runs several packages` (pull-back) | The cell runs more than one package | Name the one the changes belong in with `--package` |
