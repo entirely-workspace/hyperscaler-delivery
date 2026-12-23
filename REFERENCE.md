@@ -236,17 +236,19 @@ custom/login/                             optional: the login page (below)
   `auto`), `form` (`horizontal` `left`, `center` or `right`; `vertical` `top`, `center` or `bottom`; `cornerRadius` 0 to
   20), `spacing` (`compact`, `regular`), and `color20`, `color21` and their `_dark` over the web client's. Any other
   file under `custom/` is refused with its path, never left out.
-- **Limits.** Images are checked by their content, not their name; an SVG with a script, an event handler, an entity,
-  a style that loads something or a link out of the image is refused. The cell runs the same check again. A login image is at most 750 KB, all of them together about 1.4 MB, and a form logo between 1:1
-  and 4:1. Symbolic links and credentials are refused.
+- **Limits.** Images are checked by their content, not their name. An SVG is a plain image: only the elements a logo
+  is drawn with (shapes, text, gradients, patterns, clip paths, masks, filters, inline PNG, JPEG or GIF images), links
+  only inside the image (`#id`), and no script, event handler, entity, animation, `url()` to anything outside it, CSS
+  escape or `@import`, `xml:base` or processing instruction; an editor's metadata may stay. The cell runs the same
+  check again. At most 32 files, each at most 2000 KB; a login image at most 750 KB, all of them together about
+  1.4 MB, and a form logo between 1:1 and 4:1. Symbolic links and credentials are refused.
 - **Who.** The customer must allow `branding` for your repository (`"types"` in its delegation). One delegation per
   customer may: one cell has one look. Without it, a push delivers the customization and says `custom/ is not
   delivered`.
 - **When it takes effect.** The cell records the branding at once and answers `branding <12 hex digits> stored; …`; the
   web client and the login page take it at the cell's next deploy or release, and every release after keeps it. A cell
   whose web client Censhare builds from the customer's frontend source refuses it: that branding is delivered with the
-  frontend source. So does a cell with no customer repository of its own (`released as an edition cell`): ask
-  Censhare which of the customer's cells take a branding.
+  frontend source.
 - **Removing it.** A push without `custom/` removes nothing. Ask Censhare to remove a branding from a cell.
 
 ## Variables

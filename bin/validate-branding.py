@@ -198,7 +198,8 @@ def image_size(path, data):
         if SVG_ACTIVE.search(data):
             raise ValueError('is an SVG with a script, a DOCTYPE, an entity or an event handler: only a plain image')
         # Only the XML declaration: ElementTree drops processing instructions, and an <?xml-stylesheet?> loads a style.
-        if b'<?' in (head[5:] if head.startswith(b'<?xml') else head):
+        # The name must end there: <?xml-stylesheet?> can also be the file's first bytes (#2677 review).
+        if b'<?' in (head[5:] if re.match(rb'<\?xml\s', head) else head):
             raise ValueError('is an SVG with a processing instruction (an <?xml-stylesheet?> loads a style): only a plain image')
         try:
             root = ET.fromstring(data)

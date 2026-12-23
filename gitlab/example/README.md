@@ -3,7 +3,7 @@
 Copy this folder into a new project of yours on gitlab.com. It holds your Censhare customization package and delivers
 it, from GitLab CI, to the Censhare HyperScaler cells of the customer you work for. Censhare never gets a copy of your
 repository, only the package each push delivers. From the `gitlab/example/` folder of the Censhare partner kit
-v2026.12.22-e0dd25bb.
+v2026.12.23-94f9d369.
 
 ```
 customization.json                        what the package is, and the folders it owns
@@ -88,5 +88,5 @@ Your pipeline names the kit as `v1`. Censhare moves `v1` to each new kit release
 delivered on Censhare's own cells for a few days, so fixes reach you with no edit, and a release that goes wrong is
 taken back for everyone at once. Each run's log names the release it used, in its first line
 (`censhare delivery kit v...`). To stay on one release, write it instead of `v1` (this kit is
-`v2026.12.22-e0dd25bb`; a commit works too): moving on is then yours to do. A kit that needs something of you, such as a new
+`v2026.12.23-94f9d369`; a commit works too): moving on is then yours to do. A kit that needs something of you, such as a new
 variable or a new package format, comes under a new tag (`v2`), never under `v1`, and Censhare tells you.

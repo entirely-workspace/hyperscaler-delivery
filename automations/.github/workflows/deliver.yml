@@ -1,5 +1,5 @@
 name: Deliver to censhare
-# censhare HyperScaler partner kit v2026.12.22-e0dd25bb, the automations example. Each push to a delegated branch has the
+# censhare HyperScaler partner kit v2026.12.23-94f9d369, the automations example. Each push to a delegated branch has the
 # kit build the functions' images, then stores this commit's functions and workflows once, by digest, in the customer's
 # package store and activates them in that branch's stage: main → dev, test → test (only if the customer delegated test
 # to you). Functions first, then the workflows that call them. Prod is never delivered by a pipeline.
@@ -40,7 +40,7 @@ jobs:
       # The cells run on linux/arm64: QEMU lets the kit build that on GitHub's x86 runners.
       - uses: docker/setup-qemu-action@v3
       # v1: the kit release Censhare has moved it to, once that release delivered on Censhare's own cells. To
-      # stay on one release, write it instead (v2026.12.22-e0dd25bb, or a commit). The run's first line names the one it used.
+      # stay on one release, write it instead (v2026.12.23-94f9d369, or a commit). The run's first line names the one it used.
       - uses: entirely-workspace/hyperscaler-delivery@v1
         with:
           customer: ${{ vars.CENSHARE_CUSTOMER }}
