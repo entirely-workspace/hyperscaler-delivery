@@ -211,7 +211,8 @@ A function with an `event` or `schedule` trigger may not have a name ending in `
 repository with both `customization.json` and `workflows/workflows.json` must set it. In an automations repository,
 `validate.sh` checks the workflows by default; check the functions with `PACKAGE_TYPE=functions` (the pipeline delivers
 both). A customization with a `custom/` beside it delivers the customization, then the branding; check the branding
-with `PACKAGE_TYPE=branding`.
+with `PACKAGE_TYPE=branding`. A pipeline that sets `PACKAGE_TYPE` delivers that kind only: give each other kind, the
+branding too, a step of its own (below).
 
 ## custom/ (branding)
 **Deliver the customer's look**: the web client's colours and logos and the login page, as a package of its own.
@@ -250,6 +251,56 @@ custom/login/                             optional: the login page (below)
   whose web client Censhare builds from the customer's frontend source refuses it: that branding is delivered with the
   frontend source.
 - **Removing it.** A push without `custom/` removes nothing. Ask Censhare to remove a branding from a cell.
+
+**When your pipeline sets `PACKAGE_TYPE`**, as a repository with both `customization.json` and
+`workflows/workflows.json` must, add the branding after the step that delivers the customization. A pipeline that does
+not set `PACKAGE_TYPE` needs none of this: it delivers the branding by itself.
+
+- **Not before the customer allows `branding`** for your repository (Who, above). Until then this step fails the run:
+  it asks for the branding, so it is not skipped with `custom/ is not delivered`.
+- **In the same push as `custom/`**: without the folder, it fails. If your workflow has a `paths` filter, add your
+  `custom/` folder to it.
+
+On GitHub, a second step: copy the whole `with:` of the first one, its `working-directory` too if it has one, and set
+only `PACKAGE_TYPE` differently. For the kit's `deliver.yml`:
+
+```yaml
+      - uses: entirely-workspace/hyperscaler-delivery@v1
+        with:
+          customer: ${{ vars.CENSHARE_CUSTOMER }}
+          packages-bucket: ${{ vars.CENSHARE_PACKAGES_BUCKET }}
+          publisher-role: ${{ github.ref_name == 'test' && vars.CENSHARE_PUBLISHER_ROLE_TEST || vars.CENSHARE_PUBLISHER_ROLE }}
+          stage: ${{ github.ref_name == 'test' && 'test' || 'dev' }}
+          activate: ${{ inputs.activate || 'next-boot' }}
+          reason: ${{ inputs.reason }}
+        env:
+          PACKAGE_TYPE: branding
+```
+
+On GitLab, a second job for each stage, which waits for the first: `deliver-dev` and `deliver-test`, named as in the
+kit's `gitlab/example/.gitlab-ci.yml`. The example's jobs set no `PACKAGE_TYPE`; yours need
+`PACKAGE_TYPE: censhare-custom` in their own `variables`, or they deliver the branding too. The `timeout` is above the
+60 minutes a branding may take, which is also gitlab.com's default for a job:
+
+```yaml
+deliver-dev-branding:
+  extends: deliver-dev
+  needs: [deliver-dev]
+  variables: { CENSHARE_STAGE: dev, PACKAGE_TYPE: branding }
+  timeout: 2h
+
+deliver-test-branding:
+  extends: deliver-test
+  needs: [deliver-test]
+  variables: { CENSHARE_STAGE: test, PACKAGE_TYPE: branding }
+  timeout: 2h
+```
+
+Set `PACKAGE_TYPE` in the jobs only, never as a CI/CD variable of the project: that one would win over the jobs', and
+every job would deliver the same kind.
+
+A run's sign-in lasts an hour, whatever its `timeout`. If the cell takes longer to answer, the run ends red but the cell
+goes on: its answer is in the Solution Console's Deployments tab.
 
 ## Variables
 Every variable the examples' pipelines read, with the values the customer gives you. On GitHub they are repository

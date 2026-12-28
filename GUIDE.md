@@ -381,7 +381,7 @@ Local changes' Workflows side lists them as **Not in git**. In your clone of the
 | `would carry other commits too` (pull-back) | The commit the cell runs isn't on the branch the pull request would go into | Name the branch the cell delivers from with `--into` |
 | `is master data` or `would own the whole of` (pull-back) | A live change to master data, or to a file directly in `app/masterdata` or `app/assets` | Add it to your package by hand |
 | `is in no path a package may own` or `which no package may own` (pull-back) | A live change to what stays the cell's (its configuration, services, the image's own files) | Nothing to pull back: ask Censhare if it must change |
-| `set PACKAGE_TYPE to censhare-custom or workflows` | The repository has both `customization.json` and `workflows/workflows.json` | Set `PACKAGE_TYPE` to the one this pipeline delivers |
+| `set PACKAGE_TYPE to censhare-custom or workflows` | The repository has both `customization.json` and `workflows/workflows.json` | Set `PACKAGE_TYPE` to the one this pipeline delivers. A `custom/` then needs a step of its own: `REFERENCE.md`, "custom/ (branding)" |
 | The functions check says `functions/functions.json` has no "vendor" and "package" | `functions/functions.json` now means "deliver these functions", which needs both | Add the names Censhare gave you |
 | `is not there: build it before the kit's step` | Your CI didn't build that image, or under another name | Build it first, under the name `image` gives |
 | `could not pull` and `sign in to its registry before the kit's step` | The job has no login that can read that registry, or the digest isn't there | Sign in before the kit's step, and check the digest in `image` |

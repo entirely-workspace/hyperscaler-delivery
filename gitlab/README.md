@@ -1,6 +1,6 @@
 # GitLab
 
-Three things, from the Censhare partner kit v2026.12.28-205db43a:
+Three things, from the Censhare partner kit v2026.12.28-32fb763d:
 
 | | What it is | What you do with it |
 |---|---|---|
@@ -18,5 +18,8 @@ The template has three jobs for yours to extend:
 
 `workflows/`'s `.gitlab-ci.yml` extends `.censhare-deliver-functions`. It needs a runner that can run GitLab's
 `docker:dind` service: gitlab.com's own can.
+
+Both projects can also deliver the customer's branding, from a `custom/` folder: see
+[REFERENCE.md](../REFERENCE.md#custom-branding).
 
 Every field, variable and command is in [REFERENCE.md](../REFERENCE.md).

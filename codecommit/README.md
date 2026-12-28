@@ -3,7 +3,7 @@
 For a partner with no CI of their own. The customer hosts the repository in AWS CodeCommit, in their own AWS account,
 with a pipeline (AWS CodeBuild) that delivers each push. Censhare sets both up with the customer. There's nothing to
 copy from this folder: you get a repository that is ready to push to. From the `codecommit/` folder of the
-Censhare partner kit v2026.12.28-205db43a.
+Censhare partner kit v2026.12.28-32fb763d.
 
 The package is the same as on GitHub or GitLab (the kit's `github/`). Only who runs the pipeline differs:
 
@@ -44,6 +44,12 @@ git clone --branch <branch> codecommit::<region>://<repository>
 - Set `touchesMasterdata` to `true` if you deliver masterdata.
 
 The fields are in `REFERENCE.md` of the kit.
+
+The repository can also deliver the customer's look (the web client's colours and logos, the login page), from classic's
+`custom/` folder beside `censhare-Server`. Ask the customer first: they must allow `branding` for this repository, and
+Censhare checks that the kit in `tools/` is recent enough and raises the build's time limit (30 minutes, which can stop
+a healthy delivery of both). Add `custom/` only once that is done. Each push then delivers the package, then the
+branding. The files and their limits are in `REFERENCE.md`, "custom/ (branding)".
 
 ## 3. Push the delivering branch
 Each push to that branch starts CodeBuild, which checks the package, stores it once, by its digest, in the customer's

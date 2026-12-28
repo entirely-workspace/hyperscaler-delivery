@@ -1,11 +1,11 @@
-# censhare HyperScaler partner kit v2026.12.28-205db43a: your workflows and functions, on GitLab. Each push to a delegated
+# censhare HyperScaler partner kit v2026.12.28-32fb763d: your workflows and functions, on GitLab. Each push to a delegated
 # branch builds the functions' images, then stores this commit's functions and workflows once, by digest, in the
 # customer's package store and activates them in that branch's stage, functions first: main → dev, test → test (only if
 # the customer delegated test to you). Prod is never delivered by a pipeline: the customer approves what test ran.
 # CI/CD variables: CENSHARE_CUSTOMER, CENSHARE_PACKAGES_BUCKET, CENSHARE_PUBLISHER_ROLE (main's), and
 # CENSHARE_PUBLISHER_ROLE_TEST if test is delegated: each delegated branch has its own role, which trusts that branch only.
 # The kit's template at v1: the kit release Censhare has moved it to, once that release delivered on Censhare's
-# own cells. To stay on one release, write it (v2026.12.28-205db43a) instead of v1 in the URL. The job's log names
+# own cells. To stay on one release, write it (v2026.12.28-32fb763d) instead of v1 in the URL. The job's log names
 # the release that ran, in deliver.sh's first line.
 include:
   - remote: https://raw.githubusercontent.com/entirely-workspace/hyperscaler-delivery/v1/gitlab/deliver.gitlab-ci.yml
@@ -13,8 +13,11 @@ include:
 # .censhare-deliver-functions: Docker (GitLab's docker:dind service), the kit building each image from functions/<image>/
 # as one linux/arm64 image, then the functions delivered and the workflows after them. On an arm64 runner it builds
 # natively, faster: add `tags: [saas-linux-small-arm64]` to both jobs. timeout: the build (slow under QEMU), then up to 40
-# minutes' wait for the cell to deploy the functions and up to 40 more for the workflows; gitlab.com's default of 60 minutes
-# could stop a slow but healthy delivery between the two. The kit's own waits already stop a delivery the cell never answers.
+# minutes' wait for the cell to deploy the functions, up to 40 more for the workflows and up to 60 for a branding
+# (custom/), if you deliver one; gitlab.com's default of 60 minutes could stop a slow but healthy delivery between them.
+# The kit's own waits already stop a delivery the cell never answers.
+# The job's sign-in lasts an hour: a longer wait ends red, and the answer is in the Solution Console's Deployments tab.
+# What is not stored by then is not delivered: run the job again.
 deliver-dev:
   extends: .censhare-deliver-functions
   variables: { CENSHARE_STAGE: dev }
@@ -25,7 +28,7 @@ deliver-dev:
   rules:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
   resource_group: censhare-deliver-dev
-  timeout: 2h
+  timeout: 3h
 
 deliver-test:
   extends: .censhare-deliver-functions
@@ -38,4 +41,4 @@ deliver-test:
   rules:
     - if: $CI_COMMIT_BRANCH == "test" && $CI_PIPELINE_SOURCE == "push"
   resource_group: censhare-deliver-test
-  timeout: 2h
+  timeout: 3h

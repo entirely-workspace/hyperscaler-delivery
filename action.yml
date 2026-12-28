@@ -31,7 +31,7 @@ inputs:
     description: The folder with customization.json.
     default: .
   wait-minutes:
-    description: How long to wait for the cell's answer. Empty, the default, is 20 minutes for a customization and 40 for workflows or functions.
+    description: How long to wait for the cell's answer. Empty, the default, is 20 minutes for a customization, 40 for workflows or functions and 60 for a branding.
     default: ''
   dev-cells:
     description: >

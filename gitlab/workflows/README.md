@@ -3,7 +3,7 @@
 Copy this folder into a new project of yours on gitlab.com. It holds workflows that react to Censhare's events and the
 functions they call, and delivers both from GitLab CI to the customer's cells, without a restart. This is a project
 of its own, next to your customization's (the kit's `gitlab/example/`). From the `gitlab/workflows/` folder of the
-Censhare partner kit v2026.12.28-205db43a.
+Censhare partner kit v2026.12.28-32fb763d.
 
 <!-- In censhare-hyperscaler this folder has no workflows/ or functions/: build-kit.sh copies them, and .gitignore, in
      from partner-kit/automations/, so the example is kept once. The built kit has them. -->
@@ -13,7 +13,14 @@ workflows/<name>.asl.json        each workflow's definition (a Workflow Studio e
 functions/functions.json         which functions, their image, memory, timeout and concurrency
 functions/<image>/Dockerfile     each function's image, with its code next to it
 .gitlab-ci.yml                   main → dev, test → test; the kit builds the images first
+custom/, branding.json           optional: the customer's look, when this is the customer's only repository
 ```
+
+If the customer has no customization repository, this one may also deliver the customer's look: put classic's
+`custom/` folder at the root, with a `branding.json` beside it (`{ "vendor": "<vendor>", "package": "<package>" }`).
+Each push then delivers the functions, the workflows, then the branding, once the customer allows `branding` for this
+project. If you set `PACKAGE_TYPE` in `.gitlab-ci.yml`, the branding needs a job of its own. That job, the files and
+their limits are in `REFERENCE.md`, "custom/ (branding)".
 
 `workflows/example` and `functions/hello` are placeholders, so the first push delivers: the example workflow calls
 `hello`, and only a `custom.example` event starts it, which nothing sends. Replace them with your own.
@@ -100,5 +107,5 @@ Your pipeline names the kit as `v1`. Censhare moves `v1` to each new kit release
 delivered on Censhare's own cells for a few days, so fixes reach you with no edit, and a release that goes wrong is
 taken back for everyone at once. Each run's log names the release it used, in its first line
 (`censhare delivery kit v...`). To stay on one release, write it instead of `v1` (this kit is
-`v2026.12.28-205db43a`; a commit works too): moving on is then yours to do. A kit that needs something of you, such as a new
+`v2026.12.28-32fb763d`; a commit works too): moving on is then yours to do. A kit that needs something of you, such as a new
 variable or a new package format, comes under a new tag (`v2`), never under `v1`, and Censhare tells you.

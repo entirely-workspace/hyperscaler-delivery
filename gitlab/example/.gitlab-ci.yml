@@ -1,14 +1,17 @@
-# censhare HyperScaler partner kit v2026.12.28-205db43a. Each push to a delegated branch stores this commit's package once, by
+# censhare HyperScaler partner kit v2026.12.28-32fb763d. Each push to a delegated branch stores this commit's package once, by
 # digest, in the customer's package store and activates it in that branch's stage: main → dev, test → test (only if
 # the customer delegated test to you). Prod is never delivered by a pipeline: the customer approves the package test ran.
 # CI/CD variables: CENSHARE_CUSTOMER, CENSHARE_PACKAGES_BUCKET, CENSHARE_PUBLISHER_ROLE (main's), and
 # CENSHARE_PUBLISHER_ROLE_TEST if test is delegated: each delegated branch has its own role, which trusts that branch only.
 # The kit's template at v1: the kit release Censhare has moved it to, once that release delivered on Censhare's
-# own cells. To stay on one release, write it (v2026.12.28-205db43a) instead of v1 in the URL. The job's log names
+# own cells. To stay on one release, write it (v2026.12.28-32fb763d) instead of v1 in the URL. The job's log names
 # the release that ran, in deliver.sh's first line.
 include:
   - remote: https://raw.githubusercontent.com/entirely-workspace/hyperscaler-delivery/v1/gitlab/deliver.gitlab-ci.yml
 
+# timeout: up to 20 minutes' wait for the cell to take the customization, and up to 60 more for a branding (custom/), if
+# you deliver one; gitlab.com's default of 60 minutes could stop a slow but healthy delivery between the two. The job's
+# sign-in lasts an hour: a longer wait ends red, and the answer is in the Solution Console's Deployments tab.
 deliver-dev:
   extends: .censhare-deliver
   variables: { CENSHARE_STAGE: dev }
@@ -19,6 +22,7 @@ deliver-dev:
   rules:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
   resource_group: censhare-deliver-dev
+  timeout: 2h
 
 deliver-test:
   extends: .censhare-deliver
@@ -31,6 +35,7 @@ deliver-test:
   rules:
     - if: $CI_COMMIT_BRANCH == "test" && $CI_PIPELINE_SOURCE == "push"
   resource_group: censhare-deliver-test
+  timeout: 2h
 
 # The extra dev cells (#1189), once the customer delegated them to this project (CI/CD variable CENSHARE_DEV_CELLS_ROLE):
 # each push to any branch goes to the cells that follow this project and branch (each cell's Solution Console), at once.

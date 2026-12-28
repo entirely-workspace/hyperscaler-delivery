@@ -3,7 +3,7 @@
 Copy this folder into a new GitHub repository of yours. It holds workflows that react to Censhare's events and the
 functions they call, and delivers both from GitHub Actions to the customer's cells, without a restart. This is a
 repository of its own, next to your customization's (the kit's `github/`). From the `automations/` folder of
-the Censhare partner kit v2026.12.28-205db43a.
+the Censhare partner kit v2026.12.28-32fb763d.
 
 ```
 workflows/workflows.json         which workflows, the event that starts each one, its timeout
@@ -17,7 +17,8 @@ custom/, branding.json           optional: the customer's look, when this is the
 If the customer has no customization repository, this one may also deliver the customer's look: put classic's
 `custom/` folder at the root, with a `branding.json` beside it (`{ "vendor": "<vendor>", "package": "<package>" }`).
 Each push then delivers the functions, the workflows, then the branding, once the customer allows `branding` for this
-repository. The files and their limits are in `REFERENCE.md`, "custom/ (branding)".
+repository. If you set `PACKAGE_TYPE` in `deliver.yml`, the branding needs a step of its own. That step, the files and
+their limits are in `REFERENCE.md`, "custom/ (branding)".
 
 `workflows/example` and `functions/hello` are placeholders, so the first push delivers: the example workflow calls
 `hello`, and only a `custom.example` event starts it, which nothing sends. Replace them with your own.
@@ -97,5 +98,5 @@ Your pipeline names the kit as `v1`. Censhare moves `v1` to each new kit release
 delivered on Censhare's own cells for a few days, so fixes reach you with no edit, and a release that goes wrong is
 taken back for everyone at once. Each run's log names the release it used, in its first line
 (`censhare delivery kit v...`). To stay on one release, write it instead of `v1` (this kit is
-`v2026.12.28-205db43a`; a commit works too): moving on is then yours to do. A kit that needs something of you, such as a new
+`v2026.12.28-32fb763d`; a commit works too): moving on is then yours to do. A kit that needs something of you, such as a new
 variable or a new package format, comes under a new tag (`v2`), never under `v1`, and Censhare tells you.
